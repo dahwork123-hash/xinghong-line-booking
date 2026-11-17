@@ -243,7 +243,6 @@ export function nextProfileGap(profile = {}) {
   if (p.profileOk) return "";
   if (!p.namePicked) return "name";
   if (!normalizePhone(p.phone)) return "phone";
-  if (!p.jobPicked) return "job";
   return "";
 }
 
@@ -349,8 +348,8 @@ export function isBookable(date, start, today, nowHm, closedDates) {
 
 export function isActiveBooking(booking, today, nowHm = "00:00") {
   if (!booking) return false;
-  const date = booking.interview_date || booking.date || "";
-  const start = booking.start_time || booking.start || "";
+  const date = String(booking.interview_date || booking.date || "").slice(0, 10);
+  const start = String(booking.start_time || booking.start || "").slice(0, 5);
   if (!date || !today) return false;
   if (date > today) return true;
   if (date < today) return false;
@@ -473,6 +472,15 @@ export function looksLikeCourtesy(text) {
 export function looksLikeTimeAttempt(text) {
   const t = cleanLineText(text);
   return /禮拜|星期|[週周]|今天|明天|後天|上午|下午|晚上|點|時段|\d{1,2}:\d{2}/.test(t);
+}
+
+export function looksLikeForeignApplicant(text) {
+  const t = cleanLineText(text);
+  if (!t || looksLikeCourtesy(t)) return false;
+  if (/外籍|外國人|外國籍|foreigner|foreign national|不是台灣|非本國|居留證|工作許可/i.test(t)) return true;
+  const letters = (t.match(/[A-Za-z]/g) || []).length;
+  const cjk = (t.match(/[\u4e00-\u9fff]/g) || []).length;
+  return letters >= 4 && letters > cjk;
 }
 
 function parseZhInt(s) {
@@ -750,12 +758,7 @@ function offerForContext(ctx) {
 }
 
 export function composeOfferGuide(isoWeekdays = DEFAULT_TAICHUNG_WEEK, office = TAICHUNG_OFFICE, placeOf = null) {
-  return [
-    composeOffer(isoWeekdays, office, placeOf),
-    "",
-    "也可以先回職務：1 社宅顧問，或 2 儲備主管。",
-    "圖文選單：預約面試／我的預約／常見問題／聯絡同仁。",
-  ].join("\n");
+  return [composeOffer(isoWeekdays, office, placeOf), "", "圖文選單：預約面試／我的預約／常見問題／聯絡同仁。"].join("\n");
 }
 
 export function classifyLineText(text) {
@@ -866,6 +869,7 @@ function replyFor({
   if (intent.kind === "faq-office") return { text: FAQ_TEXTS.office, actions: [] };
   if (intent.kind === "faq-nantou") return { text: FAQ_TEXTS.nantou, actions: [] };
   if (intent.kind === "human") return { text: composeContactStaff(), actions: [{ type: "notify_human" }] };
+  if (looksLikeForeignApplicant(text)) return { text: composeHuman(), actions: [{ type: "human" }] };
   if (intent.kind === "cancel") {
     if (!booking) return { text: composeMine(null, cityOffice), actions: [] };
     return { text: "已幫您取消這次面試。若要再約，請回「預約面試」。", actions: [{ type: "cancel" }] };
@@ -923,9 +927,6 @@ function replyFor({
     }
     return askGap("phone", "手機號碼格式請用 09 開頭的 10 碼。\n\n");
   }
-  if (gap === "job" && intent.kind === "chat") {
-    return askGap("job", "請從下列選一個職位。\n\n");
-  }
   const closedDates = schedule?.closedDates || [];
   const picked =
     (knownCity && parseQuickReply(text, { today, nowHm, isoWeekdays: ctx.isoWeekdays, closedDates })) ||
@@ -933,12 +934,12 @@ function replyFor({
   if (picked.ok) {
     if (waitingNantou || !knownCity) return waitingNantou ? { text: composeAskNantouInterview(), actions: [] } : askCity();
     if (!isBookable(picked.date, picked.start, today, nowHm, closedDates)) {
+      const why = isClosedDate(closedDates, picked.date)
+        ? "這天因故暫停面試，請改選其他日期。"
+        : "目前只開放含今天共14天、且開場前1小時可預約。請改選其他時段。";
+      if (booking) return { text: why + "\n" + composeMine(booking, bookingOffice), actions: [] };
       return {
-        text:
-          (isClosedDate(closedDates, picked.date)
-            ? "這天因故暫停面試，請改選其他日期。\n\n"
-            : "目前只開放含今天共14天、且開場前1小時可預約。請改選其他時段。\n\n") +
-          (gap ? composeAskProfile(gap) : offerForContext(ctx)),
+        text: why + "\n\n" + (gap ? composeAskProfile(gap) : offerForContext(ctx)),
         actions: [],
       };
     }
@@ -958,17 +959,16 @@ function replyFor({
     return { text: composeConfirm(branch, slot), actions };
   }
   if (looksLikeStaffQuestion(text)) return { text: composeHuman(), actions: [{ type: "human" }] };
-  if (booking && looksLikeOfferRequest(text)) return { text: composeMine(booking, bookingOffice), actions: [] };
+  if (booking) {
+    return {
+      text: (looksLikeCourtesy(text) ? "不客氣。\n" : "") + composeMine(booking, bookingOffice),
+      actions: [],
+    };
+  }
   if (looksLikeOfferRequest(text)) return askCity();
   if (waitingNantou) return { text: composeAskNantouInterview(), actions: [] };
   const triedTime = looksLikeTimeAttempt(text);
   const courtesy = looksLikeCourtesy(text);
-  if (booking && !triedTime) {
-    return {
-      text: (courtesy ? "不客氣。\n" : "") + composeMine(booking, bookingOffice),
-      actions: [],
-    };
-  }
   if (courtesy) {
     if (gap) return askGap(gap, "不客氣。\n\n");
     if (!knownCity) return { text: "不客氣。若要預約面試，請回「預約面試」。", actions: [] };
@@ -984,6 +984,5 @@ function replyFor({
   }
   if (!knownCity) return { text: unclearTimeHelp() + "\n\n" + composeAskCity(), actions: [] };
   if (gap) return askGap(gap, unclearTimeHelp() + "\n\n");
-  if (booking) return { text: unclearTimeHelp() + "\n\n" + composeMine(booking, bookingOffice), actions: [] };
   return { text: unclearTimeHelp(), actions: [] };
 }

@@ -7,7 +7,6 @@ import {
   composeInterviewNotice,
   composeDirectorNotice,
   composeHumanNotice,
-  composeAskJob,
   parseTimeReply,
   buildLineReply,
   classifyLineText,
@@ -101,6 +100,11 @@ test("thanks or other chat does not resend the weekly offer script", () => {
   assert.match(thanks.text, /您目前已預約 11\/12（禮拜四）下午2點/);
   assert.doesNotMatch(thanks.text, /跟您約/);
   assert.doesNotMatch(thanks.text, /沒有對到可預約的時段/);
+
+  const missed = buildLineReply({ ...base, text: "禮拜八下午9點", booking });
+  assert.match(missed.text, /您目前已預約/);
+  assert.doesNotMatch(missed.text, /沒有對到可預約的時段/);
+  assert.doesNotMatch(missed.text, /跟您約/);
 
   const other = buildLineReply({ ...base, text: "我知道了晚點再回", booking });
   assert.match(other.text, /您目前已預約/);
@@ -365,7 +369,7 @@ test("sends that city's address only after the applicant books a slot", () => {
   assert.doesNotMatch(book.text, /文心路/);
 });
 
-test("asks for name, phone and job before showing slots or confirming", () => {
+test("asks for name and phone, then shows slots without asking for a job", () => {
   const city = buildLineReply({ text: "台中", today: "2026-09-14" });
   assert.match(city.text, /真實姓名/);
   assert.doesNotMatch(city.text, /哪個時段/);
@@ -386,10 +390,20 @@ test("asks for name, phone and job before showing slots or confirming", () => {
     profile: { namePicked: true, name: "王小明" },
   });
   assert.equal(phone.actions[0].phone, "0912345678");
-  assert.match(phone.text, /應徵哪個職位/);
+  assert.match(phone.text, /請問您哪個時段可以來面試呢/);
+  assert.doesNotMatch(phone.text, /應徵哪個職位/);
+
+  const numbered = buildLineReply({
+    text: "2",
+    today: "2026-09-14",
+    applyCity: "台中",
+    profile: { namePicked: true, name: "王小明", phone: "0912345678" },
+  });
+  assert.notEqual(numbered.actions[0]?.type, "touch");
+  assert.doesNotMatch(numbered.text, /應徵哪個職位/);
 
   const job = buildLineReply({
-    text: "2",
+    text: "儲備主管",
     today: "2026-09-14",
     applyCity: "台中",
     profile: { namePicked: true, name: "王小明", phone: "0912345678" },
@@ -397,7 +411,6 @@ test("asks for name, phone and job before showing slots or confirming", () => {
   assert.equal(job.actions[0].job, "儲備主管");
   assert.match(job.text, /請問您哪個時段可以來面試呢/);
   assert.equal(classifyLineText("社宅顧問").value, "社宅顧問");
-  assert.match(composeAskJob(), /1 社宅顧問，或 2 儲備主管/);
 
   const tooSoon = buildLineReply({
     text: "禮拜一下午2點",
@@ -549,6 +562,35 @@ test("the slot's director decides which Taichung office the applicant goes to", 
   });
   assert.match(pendingDone.text, /台中路77號/);
   assert.equal(pendingDone.actions.find((a) => a.type === "book").picked.branchId, "taichung-extra-1");
+});
+
+test("foreign applicants booking an interview still go to staff", () => {
+  const english = buildLineReply({
+    text: "Hi, I want to book an interview",
+    today: "2026-11-17",
+    applyCity: "台中",
+    profile: { profileOk: true },
+  });
+  assert.equal(english.actions[0].type, "human");
+  assert.match(english.text, /招募同仁/);
+  assert.doesNotMatch(english.text, /沒有對到可預約的時段/);
+
+  const stated = buildLineReply({
+    text: "我是外籍，想預約面試",
+    today: "2026-11-17",
+    applyCity: "台中",
+    profile: { profileOk: true },
+  });
+  assert.equal(stated.actions[0].type, "human");
+
+  const local = buildLineReply({
+    text: "禮拜一下午2點",
+    today: "2026-11-17",
+    nowHm: "10:00",
+    applyCity: "台中",
+    profile: { profileOk: true },
+  });
+  assert.equal(local.actions.find((a) => a.type === "book")?.picked.start, "14:00");
 });
 
 test("questions go to staff as pending", () => {
