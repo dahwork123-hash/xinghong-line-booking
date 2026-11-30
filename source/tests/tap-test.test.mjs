@@ -92,7 +92,7 @@ test("南投 asks 台中 or 彰化; 台中 offers two places", () => {
 test("human service is simulated, not forwarded", () => {
   const { outs } = run(["測試面試", "m:human"]);
   assert.match(outs[1].reply.text, /【測試】/);
-  assert.match(outs[1].reply.text, /沒有真的轉人工/);
+  assert.match(outs[1].reply.text, /沒有真的轉專人/);
 });
 
 test("free text inside test mode shows buttons; timeout ends test", () => {

@@ -126,7 +126,7 @@ export function handleTapTest({ text, state, schedule, today, nowHm, now = Date.
       text2 = "【測試】" + text2 + "\n（測試模式：只取消測試中的預約。）";
     }
     if (action.type === "human") {
-      text2 = "【測試】" + text2 + "\n（測試模式：沒有真的轉人工，也沒有通知同仁。正式版會轉到 @064lhzfu。）";
+      text2 = "【測試】" + text2 + "\n（測試模式：沒有真的轉專人，也沒有通知同仁。正式版會走現有的人工接手並通知招募同仁。）";
     }
   }
   if (clean(text) === "m:mine" || clean(text) === "我的面試") {

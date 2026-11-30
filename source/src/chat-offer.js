@@ -951,7 +951,7 @@ export function replyForMenu({
   const interviewCity = draft.interviewCity || (draft.applyCity === "南投" ? "" : draft.applyCity);
   const restart = (step, extra = {}) => ({ ...draft, ...extra, menu: "book", step });
   const human = {
-    text: "已為您轉接人工服務（@064lhzfu），請稍候同仁回覆。",
+    text: "已為您轉接專人服務，請直接在這裡留言，同仁會盡快回覆您。",
     actions: [{ type: "human" }],
     allowInHuman: true,
   };

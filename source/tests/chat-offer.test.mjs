@@ -690,7 +690,7 @@ test("tap menu walks through city, date, time, place, then confirm", () => {
 
   const staff = buildLineReply({ text: "m:human", today });
   assert.equal(staff.actions[0].type, "human");
-  assert.match(staff.text, /@064lhzfu/);
+  assert.match(staff.text, /轉接專人服務/);
 });
 
 test("foreign applicants booking an interview still go to staff", () => {
