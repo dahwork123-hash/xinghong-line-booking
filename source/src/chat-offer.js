@@ -914,7 +914,24 @@ function summaryText(draft) {
     .join("\n");
 }
 
-function replyForMenu({
+export function composeTapMine(booking, address = "") {
+  if (!booking) return "目前沒有尚未開始的面試預約。\n要預約請點「預約／取消」→「我要預約」。";
+  const date = String(booking.interview_date || booking.date || "").slice(0, 10);
+  const start = String(booking.start_time || booking.start || "").slice(0, 5);
+  const end = String(booking.end_time || booking.end || "").slice(0, 5);
+  return [
+    "您目前的面試預約",
+    `日期：${shortDate(date)}（禮拜${DAY_ZH[weekday(date)]}）`,
+    `時間：${start}${end ? "–" + end : ""}`,
+    address ? `地點：${address}` : "",
+    "",
+    "要取消請點「預約／取消」→「我要取消」；要改時間請重新預約。",
+  ]
+    .filter((line, i, all) => line !== "" || (i > 0 && all[i - 1] !== ""))
+    .join("\n");
+}
+
+export function replyForMenu({
   text,
   today,
   nowHm = "00:00",
@@ -985,8 +1002,8 @@ function replyForMenu({
   if (command === "m:human") return human;
   if (command === "m:mine") {
     const place = placeById(profileData.officeId);
-    const mine = composeMine(booking, place ? { address: place.address } : officeForCity(interviewCity || draft.applyCity || "台中"));
-    return { text: mine, actions: [], allowInHuman: true };
+    const address = (place || officeForCity(interviewCity || draft.applyCity || "台中")).address;
+    return { text: composeTapMine(booking, address), actions: [], allowInHuman: true };
   }
   if (command === "m:cancel") {
     if (!booking) return { text: "目前沒有尚未開始的預約。", quickReplies: menu.quickReplies, actions: [], allowInHuman: true };
@@ -1185,7 +1202,8 @@ function replyForMenu({
 }
 
 export function buildLineReply(options = {}) {
-  const menu = replyForMenu(options);
+  // tapMenu:false 時完全走舊的文字對話流程（正式帳號一般使用者）。
+  const menu = options.tapMenu === false ? null : replyForMenu(options);
   if (menu) {
     if (!options.humanMode || menu.allowInHuman) {
       if (!options.humanMode) return menu;

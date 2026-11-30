@@ -99,22 +99,25 @@ async function lineReply(token, replyToken, message) {
   });
 }
 
-let richMenuReady = false;
-async function ensureRichMenu(token) {
-  if (richMenuReady || !token) return;
+const TAP_MENU_NAME = "xinghong-interview-tap-test-v1";
+let tapMenuId = "";
+
+// 只做「測試用」圖文選單：建立一次，然後只連結到測試者本人，不設成全體預設。
+async function ensureTapMenu(token) {
+  if (tapMenuId || !token) return tapMenuId;
   const headers = { Authorization: "Bearer " + token };
   const listRes = await fetch("https://api.line.me/v2/bot/richmenu/list", { headers });
-  if (!listRes.ok) return;
+  if (!listRes.ok) return "";
   const list = await listRes.json();
-  let menu = (list.richmenus || []).find((item) => item.name === "xinghong-interview-v1");
+  let menu = (list.richmenus || []).find((item) => item.name === TAP_MENU_NAME);
   if (!menu) {
     const created = await fetch("https://api.line.me/v2/bot/richmenu", {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify({
         size: { width: 2500, height: 843 },
-        selected: false,
-        name: "xinghong-interview-v1",
+        selected: true,
+        name: TAP_MENU_NAME,
         chatBarText: "點選功能",
         areas: [
           { bounds: { x: 0, y: 0, width: 833, height: 843 }, action: { type: "postback", data: "m:menu", displayText: "預約／取消" } },
@@ -123,7 +126,7 @@ async function ensureRichMenu(token) {
         ],
       }),
     });
-    if (!created.ok) return;
+    if (!created.ok) return "";
     menu = await created.json();
     const png = await Deno.readFile(new URL("./rich-menu.png", import.meta.url));
     const uploaded = await fetch("https://api-data.line.me/v2/bot/richmenu/" + menu.richMenuId + "/content", {
@@ -131,10 +134,74 @@ async function ensureRichMenu(token) {
       headers: { ...headers, "Content-Type": "image/png" },
       body: png,
     });
-    if (!uploaded.ok) return;
+    if (!uploaded.ok) return "";
   }
-  const bound = await fetch("https://api.line.me/v2/bot/user/all/richmenu/" + menu.richMenuId, { method: "POST", headers });
-  if (bound.ok) richMenuReady = true;
+  tapMenuId = menu.richMenuId;
+  return tapMenuId;
+}
+
+async function linkTapMenu(token, userId) {
+  const id = await ensureTapMenu(token);
+  if (!id) return false;
+  const res = await fetch("https://api.line.me/v2/bot/user/" + userId + "/richmenu/" + id, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token },
+  });
+  return res.ok;
+}
+
+async function unlinkTapMenu(token, userId) {
+  const res = await fetch("https://api.line.me/v2/bot/user/" + userId + "/richmenu", {
+    method: "DELETE",
+    headers: { Authorization: "Bearer " + token },
+  });
+  return res.ok;
+}
+
+const TAP_TEST_KEY = "tap_test:";
+
+async function loadTapState(sb, userId) {
+  const { data } = await sb.from("xinghong_settings").select("value").eq("key", TAP_TEST_KEY + userId).maybeSingle();
+  if (!data?.value) return null;
+  try {
+    return JSON.parse(data.value);
+  } catch {
+    return null;
+  }
+}
+
+async function saveTapState(sb, userId, state) {
+  if (!state) {
+    await sb.from("xinghong_settings").delete().eq("key", TAP_TEST_KEY + userId);
+    return;
+  }
+  const { error } = await sb
+    .from("xinghong_settings")
+    .upsert({ key: TAP_TEST_KEY + userId, value: JSON.stringify(state) }, { onConflict: "key" });
+  if (error) console.error("tap_test save", error);
+}
+
+async function handleTapTestEvent(token, sb, chat, tap, userId, replyToken, text) {
+  const state = await loadTapState(sb, userId);
+  if (!tap.isStart(text) && !tap.isEnd(text) && !state?.on) return false;
+  const { data: board } = await sb.rpc("xinghong_board");
+  const out = tap.handleTapTest({
+    text,
+    state,
+    schedule: board?.schedule || {},
+    today: taipeiToday(),
+    nowHm: taipeiNowHm(),
+    chat,
+  });
+  if (!out.handled) return false;
+  await saveTapState(sb, userId, out.state);
+  if (out.richMenu === "link") {
+    const ok = await linkTapMenu(token, userId).catch(() => false);
+    if (!ok) out.reply.text += "\n（下方圖文選單沒有換成功，可先用訊息裡的按鈕測試。）";
+  }
+  if (out.richMenu === "unlink") await unlinkTapMenu(token, userId).catch(() => false);
+  await lineReply(token, replyToken, out.reply);
+  return true;
 }
 
 async function linePush(token, userId, text) {
@@ -326,18 +393,19 @@ async function handleBind(sb, token, replyToken, userId, displayName, bind) {
 }
 
 async function handleEvents(token, events) {
-  const [{ createClient }, chat] = await Promise.all([
+  const [{ createClient }, chat, tap] = await Promise.all([
     import("npm:@supabase/supabase-js@2"),
     import("./chat-offer.js"),
+    import("./tap-test.js"),
   ]);
-    const {
+  const testUsers = tap.parseTestUsers(Deno.env.get("XINGHONG_TAP_TEST_USERS"));
+  const {
     buildLineReply,
     parseSlotTime,
     classifyLineText,
     classifyBindText,
     isActiveBooking,
   } = chat;
-    ensureRichMenu(token).catch((err) => console.error("richmenu", err));
   const sb = createClient(
     Deno.env.get("SUPABASE_URL") ?? "",
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
@@ -357,13 +425,17 @@ async function handleEvents(token, events) {
           p_line_name: candidate.line_name || (await lineName(token, userId)),
         });
       }
-      ensureRichMenu(token).catch((err) => console.error("richmenu", err));
-      const welcome = chat.buildLineReply({ text: "m:hello", today: taipeiToday(), nowHm: taipeiNowHm() });
-      await lineReply(token, replyToken, welcome);
       continue;
     }
+    const isTester = testUsers.has(userId);
+    if (event.type === "message" && event.message?.type === "text" && tap.isStart(event.message.text) && !isTester) {
+      // 方便部署者在函式紀錄找到自己的 userId（每個 LINE 提供者的 userId 不同）。
+      console.log("tap_test start requested by non-whitelisted user", userId);
+    }
+    if (event.type === "postback" && !isTester) continue;
     const text = event.type === "postback" ? event.postback?.data || "" : event.type === "message" && event.message?.type === "text" ? event.message.text || "" : "";
     if (!text) continue;
+    if (isTester && (await handleTapTestEvent(token, sb, chat, tap, userId, replyToken, text))) continue;
     const displayName = await lineName(token, userId);
     const bind = classifyBindText(text);
     if (bind) {
@@ -382,7 +454,7 @@ async function handleEvents(token, events) {
     if (intent.kind === "city" && !(applyingNantou && (intent.value === "台中" || intent.value === "彰化"))) {
       await rememberCity(sb, userId, displayName, intent.value);
     }
-    if (intent.kind === "chat" && !text.startsWith("m:") && !lastCityByUser.get(userId)) {
+    if (intent.kind === "chat" && !lastCityByUser.get(userId)) {
       for (let i = 0; i < 3; i++) {
         await new Promise((resolve) => setTimeout(resolve, 150));
         ({ schedule, candidate, current } = await loadBoard(
@@ -400,6 +472,7 @@ async function handleEvents(token, events) {
       ? lastInterviewByUser.get(userId)
       : candidate?.interview_city || "";
     const result = buildLineReply({
+      tapMenu: false,
       text,
       today: taipeiToday(),
       nowHm: taipeiNowHm(),
