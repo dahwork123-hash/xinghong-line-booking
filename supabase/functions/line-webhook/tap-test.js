@@ -131,7 +131,7 @@ export function handleTapTest({ text, state, schedule, today, nowHm, now = Date.
   }
   if (clean(text) === "m:mine" || clean(text) === "我的面試") {
     buttons = HOME_BUTTONS.filter((b) => b.data !== "m:mine");
-    if (next.booking) buttons = [{ label: "取消這次面試", data: "m:cancel", displayText: "我要取消" }, ...buttons];
+    if (next.booking) buttons = [{ label: "取消這次面試", data: "m:cancel", displayText: "取消面試" }, ...buttons];
   }
   const typing = ["name", "phone"].includes(next.pending?.step);
   if (!buttons.length && !typing) buttons = HOME_BUTTONS;

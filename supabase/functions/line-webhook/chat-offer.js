@@ -827,14 +827,15 @@ function asPending(pending) {
 function menuCommand(text) {
   const raw = String(text || "").trim();
   if (/^m:(hello|menu|reserve|cancel|mine|human|ok|redate)$/.test(raw)) return raw;
+  if (/^m:promo(?::[a-z]+)?$/.test(raw)) return raw;
   if (/^m:(city|nantou):[\u4e00-\u9fff]{2}$/.test(raw)) return raw;
   if (/^m:date:\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
   if (/^m:time:\d{2}:\d{2}-\d{2}:\d{2}$/.test(raw)) return raw;
   if (/^m:place:[a-z0-9-]+$/i.test(raw)) return raw;
   const t = cleanLineText(raw);
   if (/^(預約\/取消|預約／取消)$/.test(t)) return "m:menu";
-  if (/^(我要預約)$/.test(t)) return "m:reserve";
-  if (/^(我要取消)$/.test(t)) return "m:cancel";
+  if (/^(我要預約|預約面試)$/.test(t)) return "m:reserve";
+  if (/^(我要取消|取消面試)$/.test(t)) return "m:cancel";
   if (/^(我的面試)$/.test(t)) return "m:mine";
   if (/^(人工服務)$/.test(t)) return "m:human";
   return "";
@@ -915,7 +916,7 @@ function summaryText(draft) {
 }
 
 export function composeTapMine(booking, address = "") {
-  if (!booking) return "目前沒有尚未開始的面試預約。\n要預約請點「預約／取消」→「我要預約」。";
+  if (!booking) return "目前沒有尚未開始的面試預約。\n要預約請點「預約面試」。";
   const date = String(booking.interview_date || booking.date || "").slice(0, 10);
   const start = String(booking.start_time || booking.start || "").slice(0, 5);
   const end = String(booking.end_time || booking.end || "").slice(0, 5);
@@ -925,7 +926,7 @@ export function composeTapMine(booking, address = "") {
     `時間：${start}${end ? "–" + end : ""}`,
     address ? `地點：${address}` : "",
     "",
-    "要取消請點「預約／取消」→「我要取消」；要改時間請重新預約。",
+    "要取消請點「取消面試」；要改時間請點「預約面試」重新預約。",
   ]
     .filter((line, i, all) => line !== "" || (i > 0 && all[i - 1] !== ""))
     .join("\n");
@@ -958,8 +959,8 @@ export function replyForMenu({
   const menu = {
     text: "請選擇要預約或取消。",
     quickReplies: quickReplies([
-      { label: "我要預約", data: "m:reserve" },
-      { label: "我要取消", data: "m:cancel" },
+      { label: "預約面試", data: "m:reserve" },
+      { label: "取消面試", data: "m:cancel" },
     ]),
     actions: [],
     allowInHuman: true,
@@ -990,7 +991,20 @@ export function replyForMenu({
     return {
       text: "您好，請點選下方功能。",
       quickReplies: quickReplies([
-        { label: "預約／取消", data: "m:menu" },
+        { label: "預約面試", data: "m:reserve" },
+        { label: "取消面試", data: "m:cancel" },
+        { label: "我的面試", data: "m:mine" },
+        { label: "人工服務", data: "m:human" },
+      ]),
+      actions: [],
+      allowInHuman: true,
+    };
+  }
+  if (command === "m:promo" || command.startsWith("m:promo:")) {
+    return {
+      text: "星鴻社宅推廣員招募中，幫助大家安心住。無經驗可，會有教育訓練。歡迎點「預約面試」。",
+      quickReplies: quickReplies([
+        { label: "預約面試", data: "m:reserve" },
         { label: "我的面試", data: "m:mine" },
         { label: "人工服務", data: "m:human" },
       ]),
@@ -1007,7 +1021,7 @@ export function replyForMenu({
   }
   if (command === "m:cancel") {
     if (!booking) return { text: "目前沒有尚未開始的預約。", quickReplies: menu.quickReplies, actions: [], allowInHuman: true };
-    return { text: "已幫您取消這次面試。若要再約，請點「我要預約」。", actions: [{ type: "cancel" }, { type: "clear_pending" }], quickReplies: menu.quickReplies, allowInHuman: true };
+    return { text: "已幫您取消這次面試。若要再約，請點「預約面試」。", actions: [{ type: "cancel" }, { type: "clear_pending" }], quickReplies: menu.quickReplies, allowInHuman: true };
   }
 
   const begin = () => {
@@ -1138,7 +1152,7 @@ export function replyForMenu({
         `日期：${shortDate(draft.date)}（禮拜${DAY_ZH[weekday(draft.date)]}）`,
         `時間：${draft.start}–${draft.end}`,
         `地點：${place.address}`,
-        "若要改時間，請點「預約／取消」重新預約。",
+        "若要改時間，請點「預約面試」重新預約。",
       ].join("\n"),
       actions: [
         {
@@ -1158,7 +1172,7 @@ export function replyForMenu({
       ],
       quickReplies: quickReplies([
         { label: "我的面試", data: "m:mine" },
-        { label: "預約／取消", data: "m:menu" },
+        { label: "預約面試", data: "m:reserve" },
       ]),
     };
   }

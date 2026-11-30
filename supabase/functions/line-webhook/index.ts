@@ -103,55 +103,42 @@ async function lineReply(token, replyToken, message) {
   });
 }
 
-const RICH_MENU_NAME = "xinghong-interview-v1";
+const RICH_MENU_NAME = "xinghong-interview-v2";
 const LEGACY_TEST_WORDS = new Set(["測試面試", "開始測試", "面試測試", "結束測試", "m:endtest"]);
+// 新圖文選單規格已備好，但這個函式故意不建立、也不設成全體預設，避免尚未確認就改到正式官方帳號。
+// 上線步驟見 /workspace/interview-richmenu/README.md。
+const RICH_MENU_V2 = {
+  size: { width: 2500, height: 1686 },
+  selected: true,
+  name: RICH_MENU_NAME,
+  chatBarText: "點選功能",
+  areas: [
+    { bounds: { x: 0, y: 0, width: 1250, height: 843 }, action: { type: "postback", data: "m:promo:join" } },
+    { bounds: { x: 1250, y: 0, width: 1250, height: 843 }, action: { type: "postback", data: "m:promo:train" } },
+    { bounds: { x: 0, y: 843, width: 1250, height: 421 }, action: { type: "postback", data: "m:reserve", displayText: "預約面試" } },
+    { bounds: { x: 1250, y: 843, width: 1250, height: 421 }, action: { type: "postback", data: "m:cancel", displayText: "取消面試" } },
+    { bounds: { x: 0, y: 1264, width: 1250, height: 422 }, action: { type: "postback", data: "m:mine", displayText: "我的面試" } },
+    { bounds: { x: 1250, y: 1264, width: 1250, height: 422 }, action: { type: "postback", data: "m:human", displayText: "人工服務" } },
+  ],
+};
 let richMenuReady = false;
 
 async function loadRichMenuPng() {
   try {
-    return await Deno.readFile(new URL("./rich-menu.png", import.meta.url));
+    return await Deno.readFile(new URL("./rich-menu-v2.png", import.meta.url));
   } catch {
-    const { RICH_MENU_PNG_B64 } = await import("./rich-menu-png.js");
+    const { RICH_MENU_PNG_B64 } = await import("./rich-menu-v2-png.js");
     return Uint8Array.from(atob(RICH_MENU_PNG_B64), (c) => c.charCodeAt(0));
   }
 }
 
-// 全體預設圖文選單：預約／取消、我的面試、人工服務。不印 token。
-async function ensureRichMenu(token) {
-  if (richMenuReady || !token) return;
-  const headers = { Authorization: "Bearer " + token };
-  const listRes = await fetch("https://api.line.me/v2/bot/richmenu/list", { headers });
-  if (!listRes.ok) return;
-  const list = await listRes.json();
-  let menu = (list.richmenus || []).find((item) => item.name === RICH_MENU_NAME);
-  if (!menu) {
-    const png = await loadRichMenuPng();
-    const created = await fetch("https://api.line.me/v2/bot/richmenu", {
-      method: "POST",
-      headers: { ...headers, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        size: { width: 2500, height: 843 },
-        selected: true,
-        name: RICH_MENU_NAME,
-        chatBarText: "點選功能",
-        areas: [
-          { bounds: { x: 0, y: 0, width: 833, height: 843 }, action: { type: "postback", data: "m:menu", displayText: "預約／取消" } },
-          { bounds: { x: 833, y: 0, width: 834, height: 843 }, action: { type: "postback", data: "m:mine", displayText: "我的面試" } },
-          { bounds: { x: 1667, y: 0, width: 833, height: 843 }, action: { type: "postback", data: "m:human", displayText: "人工服務" } },
-        ],
-      }),
-    });
-    if (!created.ok) return;
-    menu = await created.json();
-    const uploaded = await fetch("https://api-data.line.me/v2/bot/richmenu/" + menu.richMenuId + "/content", {
-      method: "POST",
-      headers: { ...headers, "Content-Type": "image/png" },
-      body: png,
-    });
-    if (!uploaded.ok) return;
-  }
-  const bound = await fetch("https://api.line.me/v2/bot/user/all/richmenu/" + menu.richMenuId, { method: "POST", headers });
-  if (bound.ok) richMenuReady = true;
+// 準備階段：不對 LINE 寫入選單。上線時改由手動步驟建立 v2、設為預設、再刪 v1。
+async function ensureRichMenu(_token) {
+  // RICH_MENU_V2 and loadRichMenuPng() are ready for the go-live steps.
+  void RICH_MENU_V2;
+  void loadRichMenuPng;
+  void richMenuReady;
+  return;
 }
 
 async function linePush(token, userId, text) {

@@ -25,7 +25,7 @@ const labels = (out) => out.reply.quickReplies.map((b) => b.label);
 const pick = (out, label) => out.reply.quickReplies.find((b) => b.label.startsWith(label)).data;
 
 test("non-test state is not handled (live flow untouched)", () => {
-  assert.equal(handleTapTest({ ...base, text: "我要預約", state: null }).handled, false);
+  assert.equal(handleTapTest({ ...base, text: "預約面試", state: null }).handled, false);
   assert.equal(handleTapTest({ ...base, text: "m:menu", state: null }).handled, false);
 });
 
@@ -37,7 +37,7 @@ test("whitelist defaults to owner and rejects junk", () => {
 test("full booking flow: name → phone → county → date → slot → place → confirm", () => {
   let { outs, state } = run(["測試面試", "m:menu", "m:reserve", "王小明", "0912345678", "m:city:桃園"]);
   assert.equal(outs[0].richMenu, "link");
-  assert.deepEqual(labels(outs[1]), ["我要預約", "我要取消", "結束測試"]);
+  assert.deepEqual(labels(outs[1]), ["預約面試", "取消面試", "結束測試"]);
   assert.match(outs[2].reply.text, /姓名/);
   assert.match(outs[3].reply.text, /手機/);
   assert.deepEqual(labels(outs[4]).slice(0, 6), ["台中", "彰化", "南投", "桃園", "新竹", "嘉義"]);

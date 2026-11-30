@@ -225,14 +225,16 @@ test("combines rich-menu commands with natural-language booking", () => {
   assert.match(faq.text, /社會住宅/);
   const paused = buildLineReply({ text: "請問薪水多少", today: "2026-09-13", humanMode: true });
   assert.equal(paused.silent, true);
-  const resumed = buildLineReply({ text: "預約面試", today: "2026-09-13", humanMode: true });
+  const resumed = buildLineReply({ text: "開始預約", today: "2026-09-13", humanMode: true });
   assert.match(resumed.text, /哪個縣市/);
   assert.equal(resumed.actions[0].type, "auto");
   const mineResumed = buildLineReply({ text: "我的預約", today: "2026-09-13", humanMode: true });
   assert.equal(mineResumed.actions[0].type, "auto");
-  const ask = buildLineReply({ text: "預約面試", today: "2026-09-13" });
+  const ask = buildLineReply({ text: "開始預約", today: "2026-09-13" });
   assert.match(ask.text, /哪個縣市/);
   assert.equal(ask.actions.length, 0);
+  const reserveTap = buildLineReply({ text: "預約面試", today: "2026-09-13" });
+  assert.match(reserveTap.text, /姓名/);
   const custom = buildLineReply({
     text: "台中",
     today: "2026-09-13",
@@ -452,7 +454,7 @@ test("expired bookings do not block a new 預約面試", () => {
     start_time: "14:00",
   };
   const retry = buildLineReply({
-    text: "預約面試",
+    text: "開始預約",
     today: "2026-09-22",
     nowHm: "21:45",
     booking: past,
@@ -463,12 +465,22 @@ test("expired bookings do not block a new 預約面試", () => {
   assert.doesNotMatch(retry.text, /您目前已預約/);
 
   const stillOn = buildLineReply({
-    text: "預約面試",
+    text: "開始預約",
     today: "2026-09-21",
     nowHm: "13:00",
     booking: past,
   });
   assert.match(stillOn.text, /您目前已預約/);
+
+  const tapRetry = buildLineReply({
+    text: "預約面試",
+    today: "2026-09-22",
+    nowHm: "21:45",
+    booking: past,
+    applyCity: "桃園",
+  });
+  assert.match(tapRetry.text, /姓名/);
+  assert.doesNotMatch(tapRetry.text, /您目前已預約/);
 });
 
 test("closedDates skip typhoon days when booking a weekday", () => {
@@ -573,13 +585,21 @@ test("tap menu walks through city, date, time, place, then confirm", () => {
   const hello = buildLineReply({ text: "m:hello", today });
   assert.deepEqual(
     hello.quickReplies.map((item) => item.label),
-    ["預約／取消", "我的面試", "人工服務"],
+    ["預約面試", "取消面試", "我的面試", "人工服務"],
+  );
+  assert.deepEqual(
+    hello.quickReplies.map((item) => item.data),
+    ["m:reserve", "m:cancel", "m:mine", "m:human"],
   );
 
   const menu = buildLineReply({ text: "預約／取消", today });
   assert.deepEqual(
     menu.quickReplies.map((item) => item.data),
     ["m:reserve", "m:cancel"],
+  );
+  assert.deepEqual(
+    menu.quickReplies.map((item) => item.label),
+    ["預約面試", "取消面試"],
   );
 
   const cities = buildLineReply({ text: "m:reserve", today, nowHm: "09:00", profile, schedule });
