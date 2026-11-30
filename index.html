@@ -1,92 +1,64 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html lang="zh-Hant" data-theme="dark">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>星鴻面試預約 · 處長與時間</title>
-    <link rel="stylesheet" href="source/public/style.css?v=sched5" />
-    <style>
-      body {
-        background:
-          radial-gradient(circle at top left, #e7f6ec 0, transparent 42%),
-          #f5f8f6;
-      }
-      .topbar {
-        background: #0f7a56;
-        color: white;
-        padding: 16px 24px;
-        display: flex;
-        gap: 16px;
-        flex-wrap: wrap;
-        align-items: center;
-      }
-      .topbar strong {
-        font-size: 20px;
-      }
-      .topbar nav {
-        display: flex;
-        gap: 8px;
-        flex-wrap: wrap;
-        margin-left: auto;
-        padding: 0;
-        background: transparent;
-        border: 0;
-      }
-      .topbar a {
-        color: white;
-        text-decoration: none;
-        border: 1px solid #ffffff55;
-        border-radius: 999px;
-        padding: 6px 12px;
-        font-size: 14px;
-      }
-      .wrap {
-        max-width: 1360px;
-        margin: 0 auto;
-        padding: 28px 18px 80px;
-      }
-      #toast {
-        min-height: 1.6em;
-        margin: 0 0 14px;
-      }
-      dialog {
-        border: 1px solid #c2d7c8;
-        border-radius: 16px;
-        width: min(680px, 94vw);
-        padding: 24px;
-      }
-    </style>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>星鴻面試後台</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="admin.css?v=redesign1" />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem("xh-theme");
+          if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
-    <div class="topbar">
-      <div>
-        <strong>星鴻面試預約</strong>
-        <small style="color: #d7f3e5">面試者、處長與每週時間 · GitHub Pages</small>
+    <div class="f-bg" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    <nav class="f-rail" aria-label="區塊">
+      <div class="fr-g">
+        <a class="fr-i" href="#queue" title="轉人工待處理"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg></a>
+        <a class="fr-i" href="#dash" title="儀表板"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg></a>
+        <a class="fr-i" href="#sched" title="排班表"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></a>
+        <a class="fr-i" href="#people" title="面試者"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></a>
       </div>
-      <nav>
-        <a href="planning-reference/07-slides.html">簡報</a>
-        <a href="planning-reference/06-prototype.html">操作原型</a>
-        <a href="START.html">交接說明</a>
-        <a href="https://github.com/dahwork123-hash/xinghong-line-booking">GitHub</a>
-      </nav>
+      <div class="fr-g">
+        <a class="fr-i" href="#tpl" title="訊息範本"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></a>
+        <a class="fr-i" href="#settings" title="設定"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M1 12h4M19 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83"/></svg></a>
+      </div>
+    </nav>
+    <div class="main">
+      <header class="top">
+        <div class="f-head">
+          <a class="f-house" href="./"><span class="f-thumb"><b>星</b><i>✓</i></span><span><b>星鴻面試後台</b><span>面試者、處長與每週時間</span></span></a>
+          <div class="head-chips" id="head-chips"></div>
+          <button class="f-ico" type="button" data-act="theme" title="切換深色／淺色"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg></button>
+          <a class="f-ico" href="START.html" title="交接說明"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01"/></svg></a>
+        </div>
+      </header>
+      <main id="view">
+        <p id="toast" role="status" aria-live="polite"></p>
+        <div id="app"><div class="loading"><span class="f-ring"></span>正在載入面試資料…</div></div>
+      </main>
     </div>
-    <div class="wrap">
-      <p id="toast" class="hint-card">
-        面試者資料存在雲端。這一頁可以直接看名單、排時段。
-      </p>
-      <div id="app"><p class="hint-card">正在載入時間表…</p></div>
-    </div>
+    <nav class="f-pills" aria-label="區塊">
+      <a href="#queue">轉人工</a><a href="#dash">儀表板</a><a href="#sched">排班表</a><a href="#people">面試者</a><a href="#tpl">訊息範本</a><a href="#settings">設定</a>
+    </nav>
     <dialog id="dialog">
       <div id="dialog-body"></div>
-      <button id="dialog-close" style="margin-top: 14px">關閉</button>
+      <button id="dialog-close" class="btn ghost" type="button">關閉</button>
     </dialog>
     <script type="module">
-        import("./board.js?v=sched5").catch((err) => {
+      import("./board.js?v=redesign1").catch((err) => {
         const toast = document.getElementById("toast");
         const app = document.getElementById("app");
         const msg = "畫面載入失敗，請按 Ctrl+F5 重新整理。" + (err && err.message ? " " + err.message : "");
         if (toast) toast.textContent = msg;
-        if (app) app.innerHTML = "<p class=\"hint-card\">" + msg + "</p>";
+        if (app) app.innerHTML = '<p class="hint-card">' + msg + "</p>";
       });
     </script>
   </body>
