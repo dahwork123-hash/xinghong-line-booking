@@ -222,7 +222,7 @@ dialog.drawer #dialog-close{display:none}
 .tpl textarea{margin:8px 0}
 .remind-list{margin:0;padding-left:18px}.remind-list li{margin:4px 0}.remind-list small{display:inline}
 /* ⑦ 設定 */
-.set-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.set-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
 .mt{margin-top:18px!important;margin-bottom:8px}
 .feats{display:flex;flex-direction:column;gap:6px}
 .feat{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 12px;border-radius:12px;background:var(--sunken)}.feat b{font-weight:500;font-size:13.5px}
@@ -249,4 +249,17 @@ dialog.drawer #dialog-close{display:none}
   dialog.drawer{width:100vw;border-radius:0}
 }
 .list-more{display:flex;justify-content:center;padding:14px;border-top:1px solid var(--line)}
+.dir-bar{margin-bottom:14px}.dir-bar .card-h small{font-weight:400}
+.dir-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin:6px 0 8px}
+.dir-row .dir-main{flex-direction:row;align-items:flex-start}.dir-row .dir-main span{display:flex;flex-direction:column;min-width:0}.dir-row .dir-main i{margin-top:5px}
+.dir-acts{display:flex;flex-direction:column;gap:2px;padding:4px}.dir-acts a.icon-btn{display:grid;place-items:center;color:inherit;text-decoration:none}
+.t-ok{color:var(--acc-ink)}
+.tpl-main{display:grid;grid-template-columns:1.2fr 1fr;gap:18px}.tpl-main h2{margin-bottom:8px}.tpl-main .line-copy{margin:0;min-height:150px}
+.fold-inline{margin-top:12px}.fold-inline summary{cursor:pointer;font-size:13px;color:var(--warn);margin-bottom:8px}
+.sec-head.sub{margin-top:22px}.sec-head.sub h2{font-size:18px}
+.loc{display:flex;gap:10px;align-items:flex-start;padding:12px;border-radius:16px;background:var(--sunken);border:1px solid var(--line);margin-bottom:10px}
+.loc-n{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--acc-soft);color:var(--acc-ink);font-size:12px;font-weight:600;flex:none;margin-top:18px}
+.loc-f{flex:1;min-width:0}.loc-f label.fld:last-child{margin-bottom:0}.loc-f textarea{resize:vertical}
+.loc .del{flex:none;margin-top:16px;color:var(--bad)}
+@media (max-width:1100px){.tpl-main{grid-template-columns:1fr}}
 :root.dir-view .f-rail,:root.dir-view .f-pills{display:none}

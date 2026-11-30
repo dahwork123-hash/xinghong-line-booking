@@ -13,7 +13,7 @@ import {
   OFFICES as INTERVIEW_OFFICES,
   DEFAULT_CITY_RULES,
   DEFAULT_TAICHUNG_WEEK,
-} from "./source/src/chat-offer.js?v=redesign2";
+} from "./source/src/chat-offer.js?v=redesign3";
 
 const DAY = ["", "一", "二", "三", "四", "五", "六", "日"];
 const OFFICES = { taichung: "台中", hsinchu: "新竹", taoyuan: "桃園", changhua: "彰化", chiayi: "嘉義", nantou: "南投" };
@@ -793,6 +793,7 @@ const IC = {
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
   star: '<path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  ext: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
   pen: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
 };
 const ico = (k, s = 18) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k] || ""}</svg>`;
@@ -1039,12 +1040,13 @@ function renderSchedule(r) {
     })
     .join("");
   const dirs = group(r)
-    .map((d) => `<div class="dir${selectedDir === d.id ? " on" : ""}" style="--c:${color(d.id)}"><button type="button" class="dir-main" data-act="pick-dir" data-id="${esc(d.id)}"><i></i><span><b>${esc(d.name)}</b><small class="${d.notifyLine ? "" : "t-warn"}">${esc(d.unit || d.title)} · ${d.notifyLine ? "LINE 已綁定" : "尚未綁 LINE"}</small></span></button><button type="button" class="icon-btn" data-act="edit-dir" data-id="${esc(d.id)}" title="改姓名／綁定LINE">${ico("pen", 14)}</button></div>`)
+    .map((d) => `<div class="dir${selectedDir === d.id ? " on" : ""}" style="--c:${color(d.id)}"><button type="button" class="dir-main" data-act="pick-dir" data-id="${esc(d.id)}"><i></i><span><b>${esc(d.name)}</b><small>${esc([d.unit || d.title, directorBranch(d)?.label].filter(Boolean).join(" · "))}</small><small class="${d.notifyLine ? "t-ok" : "t-warn"}">${d.notifyLine ? "LINE 已綁定" : "尚未綁 LINE"}</small></span></button><div class="dir-acts"><button type="button" class="icon-btn" data-act="edit-dir" data-id="${esc(d.id)}" title="改姓名、地點、綁定 LINE">${ico("pen", 14)}</button><a class="icon-btn" href="?dir=${encodeURIComponent(d.id)}" target="_blank" rel="noopener" title="處長個人頁">${ico("ext", 14)}</a></div></div>`)
     .join("");
   const weekLabel = `${fmtMD(dateForDay(weekOffset, 1))} – ${fmtMD(dateForDay(weekOffset, 7))}`;
-  return `<section id="sched" class="sec"><div class="sec-head"><div><h1>排班表</h1><p>一天一欄、一張卡一個時段。點卡片看當天名單；鉛筆改時間或處長。改動會直接存進雲端，已約的人會問你要不要發 LINE 通知。</p></div><div class="tools"><div class="seg">${officeTabs}</div></div></div>
+  return `<section id="sched" class="sec"><div class="sec-head"><div><h1>排班表</h1><p>點時段看名單，鉛筆改時間或處長。改完自動存。</p></div><div class="tools"><div class="seg">${officeTabs}</div></div></div>
+<div class="card pad dir-bar"><div class="card-h"><h2>${esc(OFFICES[r.officeId] || "")}處長 <small class="muted">${group(r).length} 位</small></h2><button class="btn" data-act="add-dir">${ico("plus", 14)} 新增處長</button></div><div class="dir-row">${dirs || '<p class="hint-card">還沒有處長，請先新增。</p>'}</div><p class="muted sm">先點一位處長，再按下面的「加時段」，就會排他。</p></div>
 <div class="card pad"><div class="wk-bar"><div class="wk"><button class="btn" data-act="week" data-id="${weekOffset - 1}">‹ 上一週</button><b>${esc(weekLabel)}</b><button class="btn" data-act="week" data-id="${weekOffset + 1}">下一週 ›</button>${weekOffset ? `<button class="btn ghost" data-act="week" data-id="0">回到本週</button>` : ""}</div><label class="mini">每場上限<input class="input num" id="cap" type="number" min="1" max="99" value="${r.capacity}"> 人</label></div>
-<div class="sched"><div class="days">${cols}</div><aside class="dirs"><h2>${esc(OFFICES[r.officeId] || "")} 處長</h2><p class="muted sm">先點處長，再點「加時段」就會帶入他；點已有的卡片會把那場換成他。</p>${dirs || '<p class="hint-card">還沒有處長，請先新增。</p>'}<button class="btn ghost w100" data-act="add-dir">${ico("plus", 14)} 新增處長或主管</button></aside></div>
+<div class="days">${cols}</div>
 <div class="legend sm"><span><i style="background:var(--acc)"></i>可預約</span><span><i style="background:var(--warn)"></i>已額滿</span><span><i style="background:var(--bad)"></i>停面</span><span class="muted">卡片左邊色條 = 處長；右上 = 已約／上限。每週時段固定重複，個別日期用「停面這天」。</span></div></div></section>`;
 }
 
@@ -1221,6 +1223,10 @@ async function drawerConfirm() {
 }
 
 /* ---------- ⑥ 訊息範本（簡化） ---------- */
+function locationsOf(id) {
+  const main = applyOfficeDetails(INTERVIEW_OFFICES[id] || officeForCity(OFFICES[id]), board);
+  return [{ label: main.label || "", address: main.address || "", arrival: main.arrival || "" }, ...extraOfficesList(id).map((x) => ({ label: x.label || "", address: x.address || "", arrival: x.arrival || "" }))];
+}
 function renderTemplates() {
   const ids = Object.keys(OFFICES);
   const tpls = ids.map((id) => reminderTemplateFor(board, id));
@@ -1230,27 +1236,32 @@ function renderTemplates() {
   const differ = counts.size > 1;
   const sampleDate = reminders[0]?.interview_date || addDays(taipeiToday(), 1);
   const sampleStart = reminders[0]?.start_time || "11:00";
+  const preview = composeReminder(sampleDate, sampleStart, applyOfficeDetails(INTERVIEW_OFFICES.taichung || officeForCity("台中"), board), common);
   const cards = ids
-    .map((id, i) => {
-      const office = applyOfficeDetails(officeForCity(OFFICES[id]), board);
-      const extras = extraOfficesList(id);
-      const preview = composeReminder(sampleDate, sampleStart, office, tpls[i]);
-      return `<div class="card pad tpl"><div class="card-h"><h2>${esc(OFFICES[id])}</h2>${extras.length ? `<span class="pill acc">${extras.length + 1} 個辦公室</span>` : tpls[i] === common ? '<span class="pill ok">用共用文字</span>' : '<span class="pill warn">自訂文字</span>'}</div><label class="fld">面試地址<input class="input" data-office="${esc(id)}" data-office-field="address" maxlength="80" value="${esc(office.address || "")}"></label><label class="fld">到了怎麼上樓<input class="input" data-office="${esc(id)}" data-office-field="arrival" maxlength="160" value="${esc(office.arrival || "")}"></label><details class="pv" data-k="pv-${esc(id)}"><summary>LINE 提醒預覽</summary><pre class="line-copy">${esc(preview)}</pre></details><details class="adv" data-k="adv-${esc(id)}"><summary>這個縣市用不同文字</summary><textarea class="input" data-remind-office="${esc(id)}" maxlength="4900" rows="6">${esc(tpls[i])}</textarea><button type="button" class="btn ghost" data-act="reset-remind" data-id="${esc(id)}">回復預設</button></details></div>`;
+    .map((id) => {
+      const locs = locationsOf(id);
+      const rows = locs
+        .map((l, i) => `<div class="loc"><div class="loc-n">${i + 1}</div><div class="loc-f"><label class="fld">地點名稱<input class="input" data-loc-office="${esc(id)}" data-loc="${i}" data-loc-field="label" maxlength="40" placeholder="例如：文心路" value="${esc(l.label)}"></label><label class="fld">地址<input class="input" data-loc-office="${esc(id)}" data-loc="${i}" data-loc-field="address" maxlength="80" value="${esc(l.address)}"></label><label class="fld">到了怎麼上樓<textarea class="input" rows="3" data-loc-office="${esc(id)}" data-loc="${i}" data-loc-field="arrival" maxlength="160">${esc(l.arrival)}</textarea></label></div>${locs.length > 1 ? `<button type="button" class="icon-btn del" data-act="remove-office" data-id="${esc(id)}|${i}" title="刪掉這個地點">${ico("x", 14)}</button>` : ""}</div>`)
+        .join("");
+      return `<div class="card pad tpl"><div class="card-h"><h2>${esc(OFFICES[id])}</h2><span class="pill${locs.length > 1 ? " acc" : ""}">${locs.length} 個面試地點</span></div>${rows}<button type="button" class="btn ghost w100" data-act="add-office" data-id="${esc(id)}">${ico("plus", 14)} 新增面試地點</button>${locs.length > 1 ? '<p class="muted sm">有多個地點時，每位處長在哪裡面試：到「排班表」點處長的鉛筆選。</p>' : ""}</div>`;
     })
+    .join("");
+  const perCity = ids
+    .map((id, i) => `<label class="fld">${esc(OFFICES[id])}<textarea class="input" data-remind-office="${esc(id)}" maxlength="4900" rows="4">${esc(tpls[i])}</textarea></label>`)
     .join("");
   const remindRows = (reminders || [])
     .map((item) => `<li><b>${esc(item.line_name || item.name)}</b> ${esc(item.start_time)}–${esc(item.end_time)} <small>${esc(cityOf(candidates.find((c) => c.id === item.candidate_id)) || item.apply_city || "")}${item.reminder_sent_at ? " · 已提醒" : ""}</small></li>`)
     .join("");
-  return `<section id="tpl" class="sec"><div class="sec-head"><div><h1>訊息範本</h1><p>一段共用提醒文字＋每個縣市只填地址和上樓說明。面試前一天會自動套用發送。</p></div><div class="tools"><button class="btn pri" data-act="save">${dirty ? "儲存（有未存變更）" : "儲存"}</button></div></div>
-<div class="card pad"><div class="card-h"><h2>共用提醒訊息（6 個縣市共用）</h2>${differ ? '<span class="pill warn">目前各縣市文字不同，改這裡會統一</span>' : ""}</div><textarea class="input" id="remind-all" rows="6" maxlength="4900">${esc(common)}</textarea><div class="tokens"><span class="muted sm">點一下插入：</span>${[["{{date}}", "日期"], ["{{time}}", "時間"], ["{{address}}", "地址"], ["{{arrival}}", "上樓說明"], ["{{weather}}", "天氣"]].map(([t, l]) => `<button type="button" class="chip" data-act="insert-token" data-id="${t}">${l}</button>`).join("")}</div></div>
+  return `<section id="tpl" class="sec"><div class="sec-head"><div><h1>訊息範本</h1><p>面試前一天，LINE 會自動發這段提醒給面試者。</p></div><div class="tools"><button class="btn pri" data-act="save">${dirty ? "儲存（有未存變更）" : "儲存"}</button></div></div>
+<div class="card pad"><div class="tpl-main"><div><h2>提醒訊息</h2><textarea class="input" id="remind-all" rows="7" maxlength="4900">${esc(common)}</textarea><div class="tokens"><span class="muted sm">插入：</span>${[["{{date}}", "日期"], ["{{time}}", "時間"], ["{{address}}", "地址"], ["{{arrival}}", "上樓說明"], ["{{weather}}", "天氣"]].map(([t, l]) => `<button type="button" class="chip" data-act="insert-token" data-id="${t}">${l}</button>`).join("")}</div></div><div><h2>面試者看到的樣子 <small class="muted">（台中範例）</small></h2><pre class="line-copy">${esc(preview)}</pre></div></div>${differ ? `<details class="fold-inline" data-k="remind-per-city" open><summary>各縣市目前文字不一樣（改上面會統一成同一段）</summary>${perCity}</details>` : ""}</div>
+<div class="sec-head sub"><div><h2>面試地點</h2><p>提醒訊息裡的「地址」「上樓說明」會照面試者的地點自動帶入。</p></div></div>
 <div class="tpl-grid">${cards}</div>
 <div class="card pad"><div class="card-h"><h2>明天要提醒的人</h2><small class="muted">${reminders.length} 位</small></div>${remindRows ? `<ul class="remind-list">${remindRows}</ul>` : '<p class="muted">明天沒有已排定的面試，不會發提醒。</p>'}</div></section>`;
 }
 
 /* ---------- ⑦ 設定 ---------- */
 function renderSettings(r) {
-  const office = currentOffice();
-  const extraBox = extraOfficesList(currentOfficeId())
+  const extraBox = []
     .map((ex, i) => `<div class="office-extra"><b>辦公室 ${i + 2}</b><label class="fld">名稱<input class="input" data-extra-field="label" data-extra="${i}" maxlength="40" value="${esc(ex.label || "")}"></label><label class="fld">地址<input class="input" data-extra-field="address" data-extra="${i}" maxlength="80" value="${esc(ex.address || "")}"></label><label class="fld">上樓說明<input class="input" data-extra-field="arrival" data-extra="${i}" maxlength="160" value="${esc(ex.arrival || "")}"></label><button type="button" class="btn danger" data-act="remove-office" data-id="${i}">刪掉這個地址</button></div>`)
     .join("");
   const humanDir = board.directors.find((d) => d.id === board.humanNotifyId);
@@ -1273,12 +1284,11 @@ function renderSettings(r) {
   ]
     .map(([t, d, c, s]) => `<div class="feat"><div><b>${t}</b><small>${d}</small></div><span class="pill ${s === "可用" ? "ok" : c}">${s}</span></div>`)
     .join("");
-  return `<section id="settings" class="sec"><div class="sec-head"><div><h1>設定</h1><p>${esc(OFFICES[r.officeId] || "")}的處長、辦公室與約訪文案。切換縣市請用排班表上方的縣市按鈕。</p></div><div class="tools"><button class="btn pri" data-act="save">${dirty ? "儲存（有未存變更）" : "儲存"}</button><button class="btn ghost" data-act="reset">回復台中預設時段</button></div></div>
-<div class="set-grid"><div class="card pad"><h2>轉人工時通知誰</h2><select class="input" id="human-notify"><option value="">不通知</option>${board.directors.map((d) => `<option value="${esc(d.id)}" ${d.id === board.humanNotifyId ? "selected" : ""}>${esc([OFFICES[d.officeId], d.unit, d.name].filter(Boolean).join(" "))}${d.notifyLine ? "" : "（尚未綁定 LINE）"}</option>`).join("")}</select>${humanDir && !humanDir.notifyLine ? `<p class="hint-card">${esc(humanDir.name)} 還沒綁定 LINE，綁定後才收得到。</p>` : ""}
-<h2 class="mt">${esc(OFFICES[r.officeId] || "")}辦公室</h2>${extraBox ? `<label class="fld">辦公室 1 名稱<input class="input" id="office-label" maxlength="40" value="${esc(office.label)}"></label>` : ""}<p class="muted sm">地址與上樓說明在「訊息範本」改。有第二個面試地點時新增，再到處長「改姓名／綁定」選他在哪個辦公室。</p>${extraBox}<button type="button" class="btn ghost" data-act="add-office">${ico("plus", 14)} 新增辦公室地址</button></div>
+  return `<section id="settings" class="sec"><div class="sec-head"><div><h1>設定</h1><p>處長在「排班表」，面試地點在「訊息範本」。</p></div><div class="tools"><button class="btn pri" data-act="save">${dirty ? "儲存（有未存變更）" : "儲存"}</button><button class="btn ghost" data-act="reset">回復台中預設時段</button></div></div>
+<div class="set-grid"><div class="card pad"><h2>面試者要找真人時，通知誰</h2><select class="input" id="human-notify"><option value="">不通知</option>${board.directors.map((d) => `<option value="${esc(d.id)}" ${d.id === board.humanNotifyId ? "selected" : ""}>${esc([OFFICES[d.officeId], d.unit, d.name].filter(Boolean).join(" "))}${d.notifyLine ? "" : "（尚未綁定 LINE）"}</option>`).join("")}</select>${humanDir && !humanDir.notifyLine ? `<p class="hint-card">${esc(humanDir.name)} 還沒綁定 LINE，綁定後才收得到。</p>` : ""}
+<p class="muted sm mt">面試者在 LINE 按「找真人」時，會通知這個人。</p></div>
 <div class="card pad"><h2>功能狀態</h2><div class="feats">${feats}</div></div></div>
-<div class="card pad"><div class="card-h"><h2>${esc(OFFICES[r.officeId] || "")}處長</h2><button class="btn" data-act="add-dir">${ico("plus", 14)} 新增處長或主管</button></div><div class="pgrid">${people || '<p class="muted">還沒有處長。</p>'}</div></div>
-<details class="card pad fold" data-k="offer-fold"><summary><b>約訪文案（LINE 回給求職者的時段清單）</b><small>時間表變動會自動更新，手動改字要按儲存</small></summary><textarea class="input" id="line-offer" rows="10" maxlength="4900">${esc(offerText())}</textarea><div class="row-gap"><button type="button" class="btn" data-act="sync-offer">依時間表重產文案</button></div></details></section>`;
+<details class="card pad fold" data-k="offer-fold"><summary><b>${esc(OFFICES[r.officeId] || "")}約訪文案</b><small>LINE 回給面試者的可約時段，排班表改了會自動更新</small></summary><textarea class="input" id="line-offer" rows="10" maxlength="4900">${esc(offerText())}</textarea><div class="row-gap"><button type="button" class="btn" data-act="sync-offer">依時間表重產文案</button></div></details></section>`;
 }
 
 /* ---------- 處長個人頁（唯讀） ---------- */
@@ -1499,21 +1509,34 @@ document.addEventListener("click", (e) => {
   if (a === "edit-candidate") return candidateForm(candidates.find((c) => c.id === v));
   if (a === "pick-slot") return pickSlot(v);
   if (a === "add-office") {
-    const id = currentOfficeId();
+    const id = v || currentOfficeId();
     const extras = extraOfficesList(id);
     extras.push({ id: id + "-extra-" + Date.now(), label: "", address: "", arrival: "" });
     writeExtraOffices(id, extras);
     persist(true);
-    toast("已新增一筆辦公室地址，請填名稱與地址。");
+    toast("已新增面試地點，請填名稱和地址。");
     render();
     return;
   }
   if (a === "remove-office") {
-    const id = currentOfficeId();
-    const extras = extraOfficesList(id).filter((_, i) => String(i) !== String(v));
-    writeExtraOffices(id, extras);
-    persist();
-    toast("已刪掉這個辦公室地址。");
+    const [id, idxRaw] = String(v).split("|");
+    const idx = Number(idxRaw);
+    const extras = extraOfficesList(id);
+    const locs = locationsOf(id);
+    if (locs.length < 2 || !locs[idx]) return;
+    if (!confirm(`確定刪掉「${locs[idx].label || locs[idx].address || "這個地點"}」？在這裡面試的處長會改到「${(idx === 0 ? locs[1] : locs[0]).label || "第一個地點"}」。`)) return;
+    if (idx === 0) {
+      const next = extras[0];
+      board.officeDetails = board.officeDetails || {};
+      board.officeDetails[id] = { ...(board.officeDetails[id] || {}), label: next.label || "", address: next.address || "", arrival: next.arrival || "", extras: extras.slice(1) };
+      for (const d of board.directors) if (d.officeId === id && d.branchId === next.id) d.branchId = "";
+    } else {
+      const gone = extras[idx - 1];
+      writeExtraOffices(id, extras.filter((_, i) => i !== idx - 1));
+      for (const d of board.directors) if (d.officeId === id && d.branchId === gone?.id) d.branchId = "";
+    }
+    persist(true);
+    toast("已刪掉這個面試地點。");
     render();
     return;
   }
@@ -1709,6 +1732,21 @@ document.addEventListener("click", (e) => {
   }
 });
 
+function syncLocField(el, trim) {
+  const id = el.dataset.locOffice;
+  const i = Number(el.dataset.loc);
+  const field = el.dataset.locField;
+  const val = trim ? el.value.trim() : el.value;
+  if (i === 0) {
+    board.officeDetails = board.officeDetails || {};
+    board.officeDetails[id] = { ...(board.officeDetails[id] || {}), [field]: val };
+  } else {
+    const extras = extraOfficesList(id);
+    if (!extras[i - 1]) return;
+    extras[i - 1] = { ...extras[i - 1], [field]: val };
+    writeExtraOffices(id, extras);
+  }
+}
 function syncExtraField(el) {
   const field = el.dataset.extraField;
   if (!field) return;
@@ -1772,6 +1810,10 @@ document.addEventListener("change", (e) => {
     syncExtraField(e.target);
     persist(true);
   }
+  if (e.target.dataset.locField) {
+    syncLocField(e.target, true);
+    persist(true);
+  }
 });
 document.addEventListener("input", (e) => {
   if (e.target.id === "line-offer") {
@@ -1796,6 +1838,7 @@ document.addEventListener("input", (e) => {
     };
   }
   if (e.target.dataset.extraField) syncExtraField(e.target);
+  if (e.target.dataset.locField) syncLocField(e.target, false);
 });
 
 function guarded(fn) {
