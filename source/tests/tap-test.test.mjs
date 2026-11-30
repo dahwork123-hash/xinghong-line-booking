@@ -37,7 +37,7 @@ test("whitelist defaults to owner and rejects junk", () => {
 test("full booking flow: name → phone → county → date → slot → place → confirm", () => {
   let { outs, state } = run(["測試面試", "m:menu", "m:reserve", "王小明", "0912345678", "m:city:桃園"]);
   assert.equal(outs[0].richMenu, "link");
-  assert.deepEqual(labels(outs[1]), ["預約面試", "取消面試", "結束測試"]);
+  assert.deepEqual(labels(outs[1]), ["預約面試", "取消面試", "我的面試", "人工服務", "結束測試"]);
   assert.match(outs[2].reply.text, /姓名/);
   assert.match(outs[3].reply.text, /手機/);
   assert.deepEqual(labels(outs[4]).slice(0, 6), ["台中", "彰化", "南投", "桃園", "新竹", "嘉義"]);

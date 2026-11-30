@@ -108,17 +108,12 @@ const LEGACY_TEST_WORDS = new Set(["測試面試", "開始測試", "面試測試
 // 新圖文選單規格已備好，但這個函式故意不建立、也不設成全體預設，避免尚未確認就改到正式官方帳號。
 // 上線步驟見 /workspace/interview-richmenu/README.md。
 const RICH_MENU_V2 = {
-  size: { width: 2500, height: 1686 },
+  size: { width: 2500, height: 843 },
   selected: true,
   name: RICH_MENU_NAME,
   chatBarText: "點選功能",
   areas: [
-    { bounds: { x: 0, y: 0, width: 1250, height: 843 }, action: { type: "postback", data: "m:promo:join" } },
-    { bounds: { x: 1250, y: 0, width: 1250, height: 843 }, action: { type: "postback", data: "m:promo:train" } },
-    { bounds: { x: 0, y: 843, width: 1250, height: 421 }, action: { type: "postback", data: "m:reserve", displayText: "預約面試" } },
-    { bounds: { x: 1250, y: 843, width: 1250, height: 421 }, action: { type: "postback", data: "m:cancel", displayText: "取消面試" } },
-    { bounds: { x: 0, y: 1264, width: 1250, height: 422 }, action: { type: "postback", data: "m:mine", displayText: "我的面試" } },
-    { bounds: { x: 1250, y: 1264, width: 1250, height: 422 }, action: { type: "postback", data: "m:human", displayText: "人工服務" } },
+    { bounds: { x: 0, y: 0, width: 2500, height: 843 }, action: { type: "postback", data: "m:promo" } },
   ],
 };
 let richMenuReady = false;

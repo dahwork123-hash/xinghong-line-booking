@@ -595,11 +595,11 @@ test("tap menu walks through city, date, time, place, then confirm", () => {
   const menu = buildLineReply({ text: "預約／取消", today });
   assert.deepEqual(
     menu.quickReplies.map((item) => item.data),
-    ["m:reserve", "m:cancel"],
+    ["m:reserve", "m:cancel", "m:mine", "m:human"],
   );
   assert.deepEqual(
     menu.quickReplies.map((item) => item.label),
-    ["預約面試", "取消面試"],
+    ["預約面試", "取消面試", "我的面試", "人工服務"],
   );
 
   const cities = buildLineReply({ text: "m:reserve", today, nowHm: "09:00", profile, schedule });

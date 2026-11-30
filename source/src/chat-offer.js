@@ -808,6 +808,32 @@ function quickReplies(items) {
   }));
 }
 
+const HOME_CHIP_ITEMS = [
+  { label: "預約面試", data: "m:reserve" },
+  { label: "取消面試", data: "m:cancel" },
+  { label: "我的面試", data: "m:mine" },
+  { label: "人工服務", data: "m:human" },
+];
+
+function homeQuickReplies() {
+  return quickReplies(HOME_CHIP_ITEMS);
+}
+
+function helloReply(text = "您好，請點選下方功能。") {
+  return {
+    text,
+    quickReplies: homeQuickReplies(),
+    actions: [],
+    allowInHuman: true,
+  };
+}
+
+function withHomeChips(reply) {
+  if (!reply || reply.silent) return reply;
+  if (reply.quickReplies && reply.quickReplies.length) return reply;
+  return { ...reply, quickReplies: homeQuickReplies() };
+}
+
 function cityButtons() {
   return quickReplies(TAP_CITIES.map((city) => ({ label: city, data: "m:city:" + city })));
 }
@@ -954,27 +980,22 @@ export function replyForMenu({
   const human = {
     text: "已為您轉接專人服務，請直接在這裡留言，同仁會盡快回覆您。",
     actions: [{ type: "human" }],
+    quickReplies: homeQuickReplies(),
     allowInHuman: true,
   };
-  const menu = {
-    text: "請選擇要預約或取消。",
-    quickReplies: quickReplies([
-      { label: "預約面試", data: "m:reserve" },
-      { label: "取消面試", data: "m:cancel" },
-    ]),
-    actions: [],
-    allowInHuman: true,
-  };
+  const menu = helloReply("請點選下方功能。");
   const askName = {
     text: "請輸入您的姓名。",
     actions: [{ type: "pending", picked: restart("name") }, { type: "touch", name: draft.name || undefined }].filter(
       (item) => item.type !== "touch" || item.name,
     ),
+    quickReplies: homeQuickReplies(),
     allowInHuman: true,
   };
   const askPhone = (name) => ({
     text: "請輸入您的手機號碼，例如：0912345678。",
     actions: [{ type: "pending", picked: restart("phone", { name }) }, { type: "touch", name }],
+    quickReplies: homeQuickReplies(),
     allowInHuman: true,
   });
   const askCities = (name, phone) => ({
@@ -987,41 +1008,20 @@ export function replyForMenu({
     allowInHuman: true,
   });
 
-  if (command === "m:hello") {
-    return {
-      text: "您好，請點選下方功能。",
-      quickReplies: quickReplies([
-        { label: "預約面試", data: "m:reserve" },
-        { label: "取消面試", data: "m:cancel" },
-        { label: "我的面試", data: "m:mine" },
-        { label: "人工服務", data: "m:human" },
-      ]),
-      actions: [],
-      allowInHuman: true,
-    };
-  }
+  if (command === "m:hello") return helloReply();
   if (command === "m:promo" || command.startsWith("m:promo:")) {
-    return {
-      text: "星鴻社宅推廣員招募中，幫助大家安心住。無經驗可，會有教育訓練。歡迎點「預約面試」。",
-      quickReplies: quickReplies([
-        { label: "預約面試", data: "m:reserve" },
-        { label: "我的面試", data: "m:mine" },
-        { label: "人工服務", data: "m:human" },
-      ]),
-      actions: [],
-      allowInHuman: true,
-    };
+    return helloReply("星鴻社宅推廣員招募中，幫助大家安心住。無經驗可，會有教育訓練。歡迎點「預約面試」。");
   }
   if (command === "m:menu") return menu;
   if (command === "m:human") return human;
   if (command === "m:mine") {
     const place = placeById(profileData.officeId);
     const address = (place || officeForCity(interviewCity || draft.applyCity || "台中")).address;
-    return { text: composeTapMine(booking, address), actions: [], allowInHuman: true };
+    return { text: composeTapMine(booking, address), actions: [], quickReplies: homeQuickReplies(), allowInHuman: true };
   }
   if (command === "m:cancel") {
-    if (!booking) return { text: "目前沒有尚未開始的預約。", quickReplies: menu.quickReplies, actions: [], allowInHuman: true };
-    return { text: "已幫您取消這次面試。若要再約，請點「預約面試」。", actions: [{ type: "cancel" }, { type: "clear_pending" }], quickReplies: menu.quickReplies, allowInHuman: true };
+    if (!booking) return { text: "目前沒有尚未開始的預約。", quickReplies: homeQuickReplies(), actions: [], allowInHuman: true };
+    return { text: "已幫您取消這次面試。若要再約，請點「預約面試」。", actions: [{ type: "cancel" }, { type: "clear_pending" }], quickReplies: homeQuickReplies(), allowInHuman: true };
   }
 
   const begin = () => {
@@ -1170,23 +1170,20 @@ export function replyForMenu({
         { type: "clear_pending" },
         { type: "touch", name: draft.name, phone: draft.phone, city: draft.applyCity, interviewCity, officeId: place.id },
       ],
-      quickReplies: quickReplies([
-        { label: "我的面試", data: "m:mine" },
-        { label: "預約面試", data: "m:reserve" },
-      ]),
+      quickReplies: homeQuickReplies(),
     };
   }
 
   if (inFlow && draft.step === "name" && !command) {
     if (looksLikeForeignApplicant(text)) return human;
-    if (!looksLikePersonName(text)) return { text: "請輸入您的真實姓名。", actions: [{ type: "pending", picked: restart("name") }] };
+    if (!looksLikePersonName(text)) return { text: "請輸入您的真實姓名。", actions: [{ type: "pending", picked: restart("name") }], quickReplies: homeQuickReplies() };
     const name = cleanLineText(text);
     return askPhone(name);
   }
   if (inFlow && draft.step === "phone" && !command) {
     const phone = normalizePhone(text);
     if (!phone) {
-      return { text: "手機號碼請用 09 開頭的 10 碼，例如：0912345678。", actions: [{ type: "pending", picked: restart("phone") }] };
+      return { text: "手機號碼請用 09 開頭的 10 碼，例如：0912345678。", actions: [{ type: "pending", picked: restart("phone") }], quickReplies: homeQuickReplies() };
     }
     return askCities(draft.name, phone);
   }
@@ -1220,15 +1217,43 @@ export function buildLineReply(options = {}) {
   const menu = options.tapMenu === false ? null : replyForMenu(options);
   if (menu) {
     if (!options.humanMode || menu.allowInHuman) {
-      if (!options.humanMode) return menu;
-      return { ...menu, actions: [{ type: "auto" }, ...(menu.actions || [])] };
+      if (!options.humanMode) return withHomeChips(menu);
+      return withHomeChips({ ...menu, actions: [{ type: "auto" }, ...(menu.actions || [])] });
     }
     return { text: "", silent: true, actions: [] };
   }
-  if (!options.humanMode) return replyFor(options);
-  if (!RESUME_KINDS.includes(classifyLineText(options.text).kind)) return { text: "", silent: true, actions: [] };
+  if (options.tapMenu === false) {
+    if (!options.humanMode) return replyFor(options);
+    if (!RESUME_KINDS.includes(classifyLineText(options.text).kind)) return { text: "", silent: true, actions: [] };
+    const reply = replyFor(options);
+    return { ...reply, actions: [{ type: "auto" }, ...(reply.actions || [])] };
+  }
+  // 點選模式：無法辨識的話回到歡迎訊息與四個功能按鈕。
+  // 人工模式仍保持沉默，讓同仁直接對話。舊關鍵字、提問、外籍與時段文字仍走原本流程。
+  if (options.humanMode) {
+    if (!RESUME_KINDS.includes(classifyLineText(options.text).kind)) return { text: "", silent: true, actions: [] };
+    const reply = replyFor(options);
+    return withHomeChips({ ...reply, actions: [{ type: "auto" }, ...(reply.actions || [])] });
+  }
+  const raw = String(options.text || "").trim();
+  const intent = classifyLineText(raw);
   const reply = replyFor(options);
-  return { ...reply, actions: [{ type: "auto" }, ...(reply.actions || [])] };
+  const hasWork = (reply.actions || []).some((a) =>
+    ["book", "touch", "pending", "human", "notify_human", "cancel", "auto"].includes(a.type),
+  );
+  const clockLike = /禮拜|星期|[週周]|上午|下午|晚上|時段|\d{1,2}:\d{2}|\d{1,2}\s*點|[一二三四五六七八九十兩]\s*點/.test(raw);
+  if (
+    intent.kind === "chat"
+    && !hasWork
+    && !options.booking
+    && !looksLikeCourtesy(raw)
+    && !clockLike
+    && !looksLikeStaffQuestion(raw)
+    && !looksLikeForeignApplicant(raw)
+  ) {
+    return helloReply();
+  }
+  return withHomeChips(reply);
 }
 
 function replyFor({
