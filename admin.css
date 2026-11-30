@@ -248,4 +248,5 @@ dialog.drawer #dialog-close{display:none}
   .f-pills{max-width:calc(100vw - 16px);overflow-x:auto;bottom:10px}
   dialog.drawer{width:100vw;border-radius:0}
 }
+.list-more{display:flex;justify-content:center;padding:14px;border-top:1px solid var(--line)}
 :root.dir-view .f-rail,:root.dir-view .f-pills{display:none}

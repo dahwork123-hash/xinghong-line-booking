@@ -13,7 +13,7 @@ import {
   OFFICES as INTERVIEW_OFFICES,
   DEFAULT_CITY_RULES,
   DEFAULT_TAICHUNG_WEEK,
-} from "./source/src/chat-offer.js?v=redesign1";
+} from "./source/src/chat-offer.js?v=redesign2";
 
 const DAY = ["", "一", "二", "三", "四", "五", "六", "日"];
 const OFFICES = { taichung: "台中", hsinchu: "新竹", taoyuan: "桃園", changhua: "彰化", chiayi: "嘉義", nantou: "南投" };
@@ -1089,12 +1089,15 @@ function peopleRows() {
         `<details class="more"><summary class="btn">⋯</summary><div class="menu">${c.line_mode === "human" && c.line_user_id ? `<button data-act="resume-auto" data-id="${esc(c.line_user_id)}">恢復機器人自動回覆</button>` : ""}${b && s.key !== "booked" ? `<button data-act="outcome-noshow" data-id="${esc(b.id)}" ${ready ? "" : "disabled"}>${b.no_show_at ? "取消未到標記" : "標記未到"}${ready ? "" : "（待資料庫開通）"}</button><button data-act="outcome-result" data-id="${esc(b.id)}" ${ready ? "" : "disabled"}>面試結果${b.result ? "：" + esc(b.result) : ""}${ready ? "" : "（待資料庫開通）"}</button>` : ""}<button data-act="soon-noshow-msg">發「要不要改約」LINE（${SOON}）</button><button class="t-bad" data-act="delete-candidate" data-id="${esc(c.id)}">刪除面試者</button></div></details>`,
       ].join("");
       return `<tr class="${ui.selected.has(c.id) ? "sel" : ""}"><td><input type="checkbox" class="pick" data-pick="${esc(c.id)}" ${ui.selected.has(c.id) ? "checked" : ""} ${can ? "" : "disabled"} aria-label="勾選 ${esc(c.name)}"></td><td><b class="nm">${esc(c.name || "未填")}</b><small>${esc(c.phone || "未填電話")}${c.line_name ? " · LINE：" + esc(c.line_name) : ""}</small>${human}</td><td>${esc(c.job || "—")}<small>${esc(c.source || "")}</small></td><td><span class="pill">${esc(cityOf(c) || "—")}</span></td><td><span class="pill ${s.cls}">${s.label}</span>${b?.result ? ` <span class="pill acc">${esc(b.result)}</span>` : ""}</td><td><b>${esc(when)}</b><small>${esc(meta)}</small></td><td class="acts">${acts}</td></tr>`;
-    })
-    .join("");
+    });
 }
+const PEOPLE_PAGE = 20;
 function renderPeopleBody() {
-  const rows = peopleRows();
-  return rows ? `<table class="tbl people"><thead><tr><th></th><th>面試者</th><th>職缺／來源</th><th>縣市</th><th>狀態</th><th>面試時間</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : `<p class="empty">沒有符合的面試者。求職者在 LINE 選縣市後會出現在這裡，也可以按「新增面試者」手動填。</p>`;
+  const all = peopleRows();
+  const shown = ui.more ? all : all.slice(0, PEOPLE_PAGE);
+  const rest = all.length - PEOPLE_PAGE;
+  const toggle = rest > 0 ? `<div class="list-more"><button type="button" class="btn ghost" data-act="list-more">${ui.more ? "收起" : `顯示更多（剩 ${rest} 筆）`}</button></div>` : "";
+  return all.length ? `<table class="tbl people"><thead><tr><th></th><th>面試者</th><th>職缺／來源</th><th>縣市</th><th>狀態</th><th>面試時間</th><th></th></tr></thead><tbody>${shown.join("")}</tbody></table>${toggle}` : `<p class="empty">沒有符合的面試者。求職者在 LINE 選縣市後會出現在這裡，也可以按「新增面試者」手動填。</p>`;
 }
 function renderPeople() {
   const scope = peopleScope().map((c) => ({ c, s: candStatus(c) }));
@@ -2096,8 +2099,16 @@ document.addEventListener("click", (e) => {
     render();
     return;
   }
+  if (a === "list-more") {
+    ui.more = !ui.more;
+    const body = $("#people-body");
+    if (body) body.innerHTML = renderPeopleBody();
+    if (!ui.more) $("#people")?.scrollIntoView({ block: "start" });
+    return;
+  }
   if (a === "list-filter") {
     ui.listFilter = v;
+    ui.more = false;
     render();
     return;
   }
@@ -2178,6 +2189,7 @@ document.addEventListener("change", (e) => {
   const t = e.target;
   if (t.id === "list-city") {
     ui.listCity = t.value;
+    ui.more = false;
     ui.selected.clear();
     render();
     return;
@@ -2201,6 +2213,7 @@ document.addEventListener("input", (e) => {
   const t = e.target;
   if (t.id === "list-search") {
     ui.search = t.value;
+    ui.more = false;
     const body = $("#people-body");
     if (body) body.innerHTML = renderPeopleBody();
     return;
