@@ -13,7 +13,7 @@ import {
   OFFICES as INTERVIEW_OFFICES,
   DEFAULT_CITY_RULES,
   DEFAULT_TAICHUNG_WEEK,
-} from "./source/src/chat-offer.js?v=redesign3";
+} from "./source/src/chat-offer.js?v=redesign4";
 
 const DAY = ["", "一", "二", "三", "四", "五", "六", "日"];
 const OFFICES = { taichung: "台中", hsinchu: "新竹", taoyuan: "桃園", changhua: "彰化", chiayi: "嘉義", nantou: "南投" };
@@ -888,7 +888,7 @@ function renderStats() {
     kpi("預約面試人數", distinctPeople(rows), prevStats ? `共 ${rows.length} 場 ${delta(distinctPeople(rows), distinctPeople(pRows))}` : `共 ${rows.length} 場`),
     kpi("已過面試時間", distinctPeople(passed), ready ? `其中未到 ${noShow} 人` : "面試時間已過"),
     kpi("待面試", distinctPeople(upcoming), "還沒到面試時間"),
-    kpi("加入後還沒預約", notBooked.length, `<a href="#" data-act="soon-invite">一鍵邀請預約</a> <span class="pill warn">${SOON}</span>`, "warn"),
+    kpi("加入後還沒預約", notBooked.length, "還沒選面試時間", "warn"),
   ].join("");
   const cityData = CITIES.map((city) => {
     const r = rowsAll.filter((x) => x.city === city);
@@ -1088,7 +1088,7 @@ function peopleRows() {
         can ? `<button class="btn pri" data-act="pick-slot" data-id="${esc(c.id)}">安排時段</button>` : "",
         s.key === "booked" ? `<button class="btn danger" data-act="cancel-booking" data-id="${esc(b.id)}">取消預約</button>` : "",
         `<button class="btn" data-act="edit-candidate" data-id="${esc(c.id)}">改資料</button>`,
-        `<details class="more"><summary class="btn">⋯</summary><div class="menu">${c.line_mode === "human" && c.line_user_id ? `<button data-act="resume-auto" data-id="${esc(c.line_user_id)}">恢復機器人自動回覆</button>` : ""}${b && s.key !== "booked" ? `<button data-act="outcome-noshow" data-id="${esc(b.id)}" ${ready ? "" : "disabled"}>${b.no_show_at ? "取消未到標記" : "標記未到"}${ready ? "" : "（待資料庫開通）"}</button><button data-act="outcome-result" data-id="${esc(b.id)}" ${ready ? "" : "disabled"}>面試結果${b.result ? "：" + esc(b.result) : ""}${ready ? "" : "（待資料庫開通）"}</button>` : ""}<button data-act="soon-noshow-msg">發「要不要改約」LINE（${SOON}）</button><button class="t-bad" data-act="delete-candidate" data-id="${esc(c.id)}">刪除面試者</button></div></details>`,
+        `<details class="more"><summary class="btn">⋯</summary><div class="menu">${c.line_mode === "human" && c.line_user_id ? `<button data-act="resume-auto" data-id="${esc(c.line_user_id)}">恢復機器人自動回覆</button>` : ""}${b && s.key !== "booked" ? `<button data-act="outcome-noshow" data-id="${esc(b.id)}" ${ready ? "" : "disabled"}>${b.no_show_at ? "取消未到標記" : "標記未到"}${ready ? "" : "（待資料庫開通）"}</button><button data-act="outcome-result" data-id="${esc(b.id)}" ${ready ? "" : "disabled"}>面試結果${b.result ? "：" + esc(b.result) : ""}${ready ? "" : "（待資料庫開通）"}</button>` : ""}<button class="t-bad" data-act="delete-candidate" data-id="${esc(c.id)}">刪除面試者</button></div></details>`,
       ].join("");
       return `<tr class="${ui.selected.has(c.id) ? "sel" : ""}"><td><input type="checkbox" class="pick" data-pick="${esc(c.id)}" ${ui.selected.has(c.id) ? "checked" : ""} ${can ? "" : "disabled"} aria-label="勾選 ${esc(c.name)}"></td><td><b class="nm">${esc(c.name || "未填")}</b><small>${esc(c.phone || "未填電話")}${c.line_name ? " · LINE：" + esc(c.line_name) : ""}</small>${human}</td><td>${esc(c.job || "—")}<small>${esc(c.source || "")}</small></td><td><span class="pill">${esc(cityOf(c) || "—")}</span></td><td><span class="pill ${s.cls}">${s.label}</span>${b?.result ? ` <span class="pill acc">${esc(b.result)}</span>` : ""}</td><td><b>${esc(when)}</b><small>${esc(meta)}</small></td><td class="acts">${acts}</td></tr>`;
     });
@@ -1114,7 +1114,7 @@ function renderPeople() {
   const sel = ui.selected.size;
   return `<section id="people" class="sec"><div class="sec-head"><div><h1>面試者</h1><p>未預約的直接按「安排時段」，也可以勾選多人一次排。⋯ 裡有標記未到、面試結果和刪除。</p></div><div class="tools"><select class="input" id="list-city">${cityOpts}</select><button class="btn pri" data-act="add-candidate">${ico("plus", 16)} 新增面試者</button></div></div>
 <div class="list-bar"><div class="chips">${chips}</div><input class="input search" id="list-search" type="search" placeholder="搜尋姓名、電話、LINE 名稱" value="${esc(ui.search)}"></div>
-<div class="bulk${sel ? " on" : ""}"><b>已勾選 ${sel} 人</b><button class="btn pri" data-act="batch-pick">批次排時段</button><button class="btn" data-act="soon-batch-remind">批次發 LINE 提醒 <span class="pill warn">${SOON}</span></button><button class="btn ghost" data-act="clear-pick">清除勾選</button></div>
+<div class="bulk${sel ? " on" : ""}"><b>已勾選 ${sel} 人</b><button class="btn pri" data-act="batch-pick">批次排時段</button><button class="btn ghost" data-act="clear-pick">清除勾選</button></div>
 <div class="card"><div class="tbl-wrap" id="people-body">${renderPeopleBody()}</div></div></section>`;
 }
 
@@ -1276,11 +1276,7 @@ function renderSettings(r) {
     ["轉人工逾時標紅", "等超過 2 小時標紅並排在最上面", "ok", "可用"],
     ["未到標記", "面試時間過後可標「未到」，儀表板算未到人數", "warn", outcomeReady() ? "可用" : "待資料庫開通"],
     ["面試結果", "填錄取／再約／不錄取，報表看各縣市結果", "warn", outcomeReady() ? "可用" : "待資料庫開通"],
-    ["一鍵邀請加入未預約", "發 LINE 邀請還沒預約的人", "bad", SOON],
-    ["批次 LINE 提醒", "勾選的人一次發提醒", "bad", SOON],
-    ["未到關心訊息", "標未到後發「要不要改約」", "bad", SOON],
     ["轉人工 2 小時再提醒", "逾時再推播給負責同仁", "bad", SOON],
-    ["月報自動寄送", "每月 1 號寄上月 Excel", "bad", SOON],
   ]
     .map(([t, d, c, s]) => `<div class="feat"><div><b>${t}</b><small>${d}</small></div><span class="pill ${s === "可用" ? "ok" : c}">${s}</span></div>`)
     .join("");
@@ -2120,12 +2116,6 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (a === "soon-reping") return soonModal("轉人工超過 2 小時再提醒", "等超過 2 小時還沒處理時，會再推一次 LINE 給「轉人工時通知誰」設定的主管。");
-  if (a === "soon-invite") {
-    const n = (stats?.joined || []).filter((c) => !c.has_booking && (!statCity || c.city === statCity)).length;
-    return soonModal("一鍵邀請加入未預約", `會對這段期間加入但還沒預約的 ${n} 位發一則 LINE，附上預約按鈕。`, "您好，這裡是星鴻面試小幫手 🙂\n還沒選面試時間嗎？點下方「預約／取消」就能挑時段喔！");
-  }
-  if (a === "soon-batch-remind") return soonModal("批次發 LINE 提醒", `會對勾選的 ${ui.selected.size} 位發一則提醒預約的 LINE。`);
-  if (a === "soon-noshow-msg") return soonModal("未到關心訊息", "標記未到後，發一則「要不要改約」給面試者。", "您好，今天沒看到您來面試，是不是臨時有事呢？\n需要改約的話，點「預約／取消」重新選時間就可以了 🙂");
   if (a === "stat-preset") {
     ui.preset = v;
     if (v !== "custom") [statsFrom, statsTo] = presetRange(v);
