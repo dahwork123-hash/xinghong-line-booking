@@ -337,10 +337,21 @@ export function isClosedDate(scheduleOrDates, date) {
   return Boolean(date) && list.map(String).includes(String(date));
 }
 
-export function isBookable(date, start, today, nowHm, closedDates) {
+export const DEFAULT_BOOKING_HORIZON_DAYS = 42;
+
+export function bookingHorizonDays(schedule) {
+  const raw = Number(schedule && !Array.isArray(schedule) ? schedule.horizonDaysIncludingToday : NaN);
+  const days = Number.isFinite(raw) && raw > 14 ? Math.floor(raw) : DEFAULT_BOOKING_HORIZON_DAYS;
+  return Math.min(90, Math.max(28, days));
+}
+
+export function isBookable(date, start, today, nowHm, closedDates, horizonDays) {
   if (!date || !start || !today) return false;
   if (date < today) return false;
-  if (date > addDays(today, 13)) return false;
+  const rawHorizon = Number(horizonDays);
+  const horizon =
+    Number.isFinite(rawHorizon) && rawHorizon >= 1 ? Math.floor(rawHorizon) : bookingHorizonDays(closedDates);
+  if (date > addDays(today, horizon - 1)) return false;
   if (isClosedDate(closedDates, date)) return false;
   if (date === today && nowHm && nowHm >= addMinutes(start, -60)) return false;
   return true;
@@ -856,6 +867,7 @@ function menuCommand(text) {
   if (/^m:promo(?::[a-z]+)?$/.test(raw)) return raw;
   if (/^m:(city|nantou):[\u4e00-\u9fff]{2}$/.test(raw)) return raw;
   if (/^m:date:\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  if (/^m:week:\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
   if (/^m:time:\d{2}:\d{2}-\d{2}:\d{2}$/.test(raw)) return raw;
   if (/^m:place:[a-z0-9-]+$/i.test(raw)) return raw;
   const t = cleanLineText(raw);
@@ -867,26 +879,87 @@ function menuCommand(text) {
   return "";
 }
 
+function weekMonday(ymd) {
+  return addDays(ymd, 1 - weekday(ymd));
+}
+
 function bookableDays(schedule, city, today, nowHm) {
   const rule = ruleForCity(schedule, city);
   const closed = schedule?.closedDates || [];
+  const horizon = bookingHorizonDays(schedule);
+  const last = addDays(today, horizon - 1);
   const out = [];
-  for (let i = 0; i <= 13 && out.length < 13; i++) {
+  for (let i = 0; ; i++) {
     const date = addDays(today, i);
+    if (date > last) break;
     const day = weekday(date);
-    const slots = slotsOf(rule.isoWeekdays, day).filter((slot) => isBookable(date, slot.start, today, nowHm, closed));
+    const slots = slotsOf(rule.isoWeekdays, day).filter((slot) =>
+      isBookable(date, slot.start, today, nowHm, closed, horizon),
+    );
     if (slots.length) out.push({ date, day, slots });
   }
   return out;
 }
 
-function dateButtons(days) {
-  return quickReplies(
-    days.map((item) => ({
+function datePage(days, today, schedule, requestedMonday) {
+  const firstMonday = weekMonday(today);
+  const lastMonday = weekMonday(addDays(today, bookingHorizonDays(schedule) - 1));
+  let monday = requestedMonday && /^\d{4}-\d{2}-\d{2}$/.test(requestedMonday) ? weekMonday(requestedMonday) : firstMonday;
+  if (monday < firstMonday) monday = firstMonday;
+  if (monday > lastMonday) monday = lastMonday;
+  const weekEnd = addDays(monday, 6);
+  const pageDays = days.filter((item) => item.date >= monday && item.date <= weekEnd);
+  return {
+    monday,
+    pageDays,
+    hasPrev: monday > firstMonday,
+    hasNext: monday < lastMonday,
+  };
+}
+
+function dateButtons(days, page = null) {
+  const items = [];
+  if (page?.hasPrev) items.push({ label: "← 上一週", data: "m:week:" + addDays(page.monday, -7) });
+  for (const item of days) {
+    items.push({
       label: `${shortDate(item.date)}(${DAY_ZH[item.day]})`,
       data: "m:date:" + item.date,
-    })),
-  );
+    });
+  }
+  if (page?.hasNext) items.push({ label: "下一週 →", data: "m:week:" + addDays(page.monday, 7) });
+  return quickReplies(items);
+}
+
+function emptyWeekText(city, page) {
+  const hints = [];
+  if (page.hasPrev) hints.push("「上一週」");
+  if (page.hasNext) hints.push("「下一週」");
+  const hint = hints.length ? `請點${hints.join("或")}查看其他週次。` : "請改選其他縣市。";
+  return `這一週沒有可預約的${city}面試日期，${hint}`;
+}
+
+function askDates(city, applyCity, schedule, today, nowHm, restart, requestedMonday = "", autoFirst = false) {
+  const days = bookableDays(schedule, city, today, nowHm);
+  if (!days.length) {
+    return {
+      text: `目前${city}沒有可預約的日期，請改選其他縣市。`,
+      quickReplies: cityButtons(),
+      actions: [{ type: "pending", picked: restart("city", { applyCity, interviewCity: city }) }],
+    };
+  }
+  const startMonday = autoFirst && !requestedMonday ? weekMonday(days[0].date) : requestedMonday;
+  const page = datePage(days, today, schedule, startMonday);
+  return {
+    text: page.pageDays.length ? `請點選${city}的面試日期。` : emptyWeekText(city, page),
+    quickReplies: dateButtons(page.pageDays, page),
+    actions: [
+      {
+        type: "pending",
+        picked: restart("date", { applyCity, interviewCity: city, date: "", start: "", end: "", officeId: "" }),
+      },
+      { type: "touch", city: applyCity, interviewCity: city },
+    ],
+  };
 }
 
 function timeButtons(slots) {
@@ -1053,35 +1126,36 @@ export function replyForMenu({
       };
     }
     const applyCity = command.startsWith("m:nantou:") ? "南投" : city;
-    const days = bookableDays(schedule, city, today, nowHm);
-    if (!days.length) {
-      return {
-        text: `目前${city}沒有可預約的日期，請改選其他縣市。`,
-        quickReplies: cityButtons(),
-        actions: [{ type: "pending", picked: restart("city", { applyCity, interviewCity: city }) }],
-      };
-    }
-    return {
-      text: `請點選${city}的面試日期。`,
-      quickReplies: dateButtons(days),
-      actions: [
-        { type: "pending", picked: restart("date", { applyCity, interviewCity: city, date: "", start: "", end: "", officeId: "" }) },
-        { type: "touch", city: applyCity, interviewCity: city },
-      ],
-    };
+    return askDates(city, applyCity, schedule, today, nowHm, restart, "", true);
   }
 
-  if (command.startsWith("m:date:") || command === "m:redate") {
+  if (command.startsWith("m:week:") || command === "m:redate") {
+    const city = interviewCity;
+    if (!city) {
+      return {
+        text: "請先點選縣市。",
+        quickReplies: cityButtons(),
+        actions: [{ type: "pending", picked: restart("city", { start: "", end: "", officeId: "" }) }],
+      };
+    }
+    const requested = command.startsWith("m:week:") ? command.slice("m:week:".length) : "";
+    return askDates(city, draft.applyCity || city, schedule, today, nowHm, restart, requested, command === "m:redate");
+  }
+
+  if (command.startsWith("m:date:")) {
     const city = interviewCity;
     const days = city ? bookableDays(schedule, city, today, nowHm) : [];
-    const date = command.startsWith("m:date:") ? command.slice("m:date:".length) : "";
+    const date = command.slice("m:date:".length);
     const pickedDay = days.find((item) => item.date === date);
     if (!pickedDay) {
-      return {
-        text: days.length ? "請點選面試日期。" : "請先點選縣市。",
-        quickReplies: days.length ? dateButtons(days) : cityButtons(),
-        actions: [{ type: "pending", picked: restart(days.length ? "date" : "city", { start: "", end: "", officeId: "" }) }],
-      };
+      if (!city || !days.length) {
+        return {
+          text: "請先點選縣市。",
+          quickReplies: cityButtons(),
+          actions: [{ type: "pending", picked: restart("city", { start: "", end: "", officeId: "" }) }],
+        };
+      }
+      return askDates(city, draft.applyCity || city, schedule, today, nowHm, restart, date, false);
     }
     return {
       text: `請點選 ${shortDate(date)}（禮拜${DAY_ZH[pickedDay.day]}）的時段。`,
@@ -1099,7 +1173,11 @@ export function replyForMenu({
     if (!slot) {
       return {
         text: "請點選下方的時段。",
-        quickReplies: pickedDay ? timeButtons(pickedDay.slots) : dateButtons(days),
+        quickReplies: pickedDay
+          ? timeButtons(pickedDay.slots)
+          : interviewCity
+            ? askDates(interviewCity, draft.applyCity || interviewCity, schedule, today, nowHm, restart, "", true).quickReplies
+            : cityButtons(),
         actions: [{ type: "pending", picked: restart(pickedDay ? "time" : "date") }],
       };
     }
@@ -1405,7 +1483,7 @@ function replyFor({
     if (!isBookable(picked.date, picked.start, today, nowHm, closedDates)) {
       const why = isClosedDate(closedDates, picked.date)
         ? "這天因故暫停面試，請改選其他日期。"
-        : "目前只開放含今天共14天、且開場前1小時可預約。請改選其他時段。";
+        : `目前只開放含今天共${bookingHorizonDays(schedule)}天、且開場前1小時可預約。請改選其他時段。`;
       if (booking) return { text: why + "\n" + composeMine(booking, bookingOffice), actions: [] };
       return {
         text: why + "\n\n" + (gap ? composeAskProfile(gap) : offerForContext(ctx)),
