@@ -69,19 +69,72 @@ function directorFor(schedule, officeId, isoDay, start, parseSlotTime) {
   };
 }
 
-async function lineReply(token, replyToken, text) {
-  if (!replyToken || !text) return;
+function lineTextMessage(message) {
+  const text = typeof message === "string" ? message : message?.text;
+  if (!text) return null;
+  const msg = { type: "text", text: String(text).slice(0, 4900) };
+  const items = (typeof message === "string" ? [] : message.quickReplies || []).slice(0, 13).map((item) => ({
+    type: "action",
+    action: {
+      type: "postback",
+      label: String(item.label).slice(0, 20),
+      data: String(item.data).slice(0, 300),
+      displayText: String(item.displayText || item.label).slice(0, 300),
+    },
+  }));
+  if (items.length) msg.quickReply = { items };
+  return msg;
+}
+
+async function lineReply(token, replyToken, message) {
+  const msg = lineTextMessage(message);
+  if (!replyToken || !msg) return;
   await fetch("https://api.line.me/v2/bot/message/reply", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Authorization: "Bearer " + token,
     },
-    body: JSON.stringify({
-      replyToken,
-      messages: [{ type: "text", text: String(text).slice(0, 4900) }],
-    }),
+    body: JSON.stringify({ replyToken, messages: [msg] }),
   });
+}
+
+let richMenuReady = false;
+async function ensureRichMenu(token) {
+  if (richMenuReady || !token) return;
+  const headers = { Authorization: "Bearer " + token };
+  const listRes = await fetch("https://api.line.me/v2/bot/richmenu/list", { headers });
+  if (!listRes.ok) return;
+  const list = await listRes.json();
+  let menu = (list.richmenus || []).find((item) => item.name === "xinghong-interview-v1");
+  if (!menu) {
+    const created = await fetch("https://api.line.me/v2/bot/richmenu", {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        size: { width: 2500, height: 843 },
+        selected: false,
+        name: "xinghong-interview-v1",
+        chatBarText: "點選功能",
+        areas: [
+          { bounds: { x: 0, y: 0, width: 833, height: 843 }, action: { type: "postback", data: "m:menu", displayText: "預約／取消" } },
+          { bounds: { x: 833, y: 0, width: 834, height: 843 }, action: { type: "postback", data: "m:mine", displayText: "我的面試" } },
+          { bounds: { x: 1667, y: 0, width: 833, height: 843 }, action: { type: "postback", data: "m:human", displayText: "人工服務" } },
+        ],
+      }),
+    });
+    if (!created.ok) return;
+    menu = await created.json();
+    const png = await Deno.readFile(new URL("./rich-menu.png", import.meta.url));
+    const uploaded = await fetch("https://api-data.line.me/v2/bot/richmenu/" + menu.richMenuId + "/content", {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "image/png" },
+      body: png,
+    });
+    if (!uploaded.ok) return;
+  }
+  const bound = await fetch("https://api.line.me/v2/bot/user/all/richmenu/" + menu.richMenuId, { method: "POST", headers });
+  if (bound.ok) richMenuReady = true;
 }
 
 async function linePush(token, userId, text) {
@@ -277,13 +330,14 @@ async function handleEvents(token, events) {
     import("npm:@supabase/supabase-js@2"),
     import("./chat-offer.js"),
   ]);
-  const {
+    const {
     buildLineReply,
     parseSlotTime,
     classifyLineText,
     classifyBindText,
     isActiveBooking,
   } = chat;
+    ensureRichMenu(token).catch((err) => console.error("richmenu", err));
   const sb = createClient(
     Deno.env.get("SUPABASE_URL") ?? "",
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
@@ -303,10 +357,13 @@ async function handleEvents(token, events) {
           p_line_name: candidate.line_name || (await lineName(token, userId)),
         });
       }
+      ensureRichMenu(token).catch((err) => console.error("richmenu", err));
+      const welcome = chat.buildLineReply({ text: "m:hello", today: taipeiToday(), nowHm: taipeiNowHm() });
+      await lineReply(token, replyToken, welcome);
       continue;
     }
-    if (event.type !== "message" || event.message?.type !== "text") continue;
-    const text = event.message.text || "";
+    const text = event.type === "postback" ? event.postback?.data || "" : event.type === "message" && event.message?.type === "text" ? event.message.text || "" : "";
+    if (!text) continue;
     const displayName = await lineName(token, userId);
     const bind = classifyBindText(text);
     if (bind) {
@@ -325,7 +382,7 @@ async function handleEvents(token, events) {
     if (intent.kind === "city" && !(applyingNantou && (intent.value === "台中" || intent.value === "彰化"))) {
       await rememberCity(sb, userId, displayName, intent.value);
     }
-    if (intent.kind === "chat" && !lastCityByUser.get(userId)) {
+    if (intent.kind === "chat" && !text.startsWith("m:") && !lastCityByUser.get(userId)) {
       for (let i = 0; i < 3; i++) {
         await new Promise((resolve) => setTimeout(resolve, 150));
         ({ schedule, candidate, current } = await loadBoard(
@@ -379,7 +436,7 @@ async function handleEvents(token, events) {
       if (error) console.error("xinghong_request_human", error);
       await notifyHuman(token, chat, schedule, candidate, displayName, text, notice.type === "human");
     }
-    await lineReply(token, replyToken, result.text);
+    await lineReply(token, replyToken, result);
   }
 }
 

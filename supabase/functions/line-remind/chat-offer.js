@@ -780,7 +780,419 @@ export function classifyLineText(text) {
 
 const RESUME_KINDS = ["offer", "mine", "cancel"];
 
+export const TAP_PLACES = {
+  桃園: [{ id: "taoyuan", label: "中壢環北路", address: "桃園市中壢區環北路400號13樓之6" }],
+  新竹: [{ id: "hsinchu", label: "竹北光明五街", address: "新竹縣竹北市光明五街342號2樓" }],
+  台中: [
+    { id: "taichung", label: "文心路", address: "台中市北屯區文心路四段698號6樓之1" },
+    { id: "taichung-road", label: "台中路", address: "台中市東區台中路77號R樓（7樓）" },
+  ],
+  彰化: [{ id: "changhua", label: "華山路", address: "彰化縣彰化市華山路37號11樓之4" }],
+  嘉義: [{ id: "chiayi", label: "上海路", address: "嘉義市西區上海路175號2樓" }],
+};
+const TAP_CITIES = ["台中", "彰化", "南投", "桃園", "新竹", "嘉義"];
+
+export function placeById(id) {
+  for (const list of Object.values(TAP_PLACES)) {
+    const found = list.find((item) => item.id === id);
+    if (found) return found;
+  }
+  return null;
+}
+
+function quickReplies(items) {
+  return items.filter(Boolean).slice(0, 13).map((item) => ({
+    label: String(item.label).slice(0, 20),
+    data: String(item.data).slice(0, 300),
+    displayText: String(item.displayText || item.label).slice(0, 300),
+  }));
+}
+
+function cityButtons() {
+  return quickReplies(TAP_CITIES.map((city) => ({ label: city, data: "m:city:" + city })));
+}
+
+function asPending(pending) {
+  if (!pending) return null;
+  if (typeof pending === "string") {
+    try {
+      return JSON.parse(pending);
+    } catch {
+      return null;
+    }
+  }
+  return pending;
+}
+
+function menuCommand(text) {
+  const raw = String(text || "").trim();
+  if (/^m:(hello|menu|reserve|cancel|mine|human|ok|redate)$/.test(raw)) return raw;
+  if (/^m:(city|nantou):[\u4e00-\u9fff]{2}$/.test(raw)) return raw;
+  if (/^m:date:\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  if (/^m:time:\d{2}:\d{2}-\d{2}:\d{2}$/.test(raw)) return raw;
+  if (/^m:place:[a-z0-9-]+$/i.test(raw)) return raw;
+  const t = cleanLineText(raw);
+  if (/^(預約\/取消|預約／取消)$/.test(t)) return "m:menu";
+  if (/^(我要預約)$/.test(t)) return "m:reserve";
+  if (/^(我要取消)$/.test(t)) return "m:cancel";
+  if (/^(我的面試)$/.test(t)) return "m:mine";
+  if (/^(人工服務)$/.test(t)) return "m:human";
+  return "";
+}
+
+function bookableDays(schedule, city, today, nowHm) {
+  const rule = ruleForCity(schedule, city);
+  const closed = schedule?.closedDates || [];
+  const out = [];
+  for (let i = 0; i <= 13 && out.length < 13; i++) {
+    const date = addDays(today, i);
+    const day = weekday(date);
+    const slots = slotsOf(rule.isoWeekdays, day).filter((slot) => isBookable(date, slot.start, today, nowHm, closed));
+    if (slots.length) out.push({ date, day, slots });
+  }
+  return out;
+}
+
+function dateButtons(days) {
+  return quickReplies(
+    days.map((item) => ({
+      label: `${shortDate(item.date)}(${DAY_ZH[item.day]})`,
+      data: "m:date:" + item.date,
+    })),
+  );
+}
+
+function timeButtons(slots) {
+  return quickReplies(
+    slots.map((slot) => ({
+      label: `${slot.start}-${slot.end}`,
+      data: `m:time:${slot.start}-${slot.end}`,
+    })),
+  );
+}
+
+function placeButtons(city) {
+  return quickReplies(
+    (TAP_PLACES[city] || []).map((place) => ({
+      label: place.label,
+      data: "m:place:" + place.id,
+      displayText: place.address,
+    })),
+  );
+}
+
+function draftFrom(pending, profile) {
+  const saved = asPending(pending) || {};
+  return {
+    menu: "book",
+    name: saved.name || profile?.name || "",
+    phone: normalizePhone(saved.phone || profile?.phone || ""),
+    applyCity: saved.applyCity || "",
+    interviewCity: saved.interviewCity || "",
+    date: saved.date || "",
+    start: saved.start || "",
+    end: saved.end || "",
+    officeId: saved.officeId || "",
+    step: saved.step || "",
+  };
+}
+
+function summaryText(draft) {
+  const place = placeById(draft.officeId);
+  return [
+    "請核對預約資訊",
+    `姓名：${draft.name}`,
+    `電話：${draft.phone}`,
+    `縣市：${draft.applyCity || draft.interviewCity}`,
+    `日期：${shortDate(draft.date)}（禮拜${DAY_ZH[weekday(draft.date)]}）`,
+    `時間：${draft.start}–${draft.end}`,
+    place ? `地點：${place.address}` : "",
+    "",
+    "資訊正確請點「確認」。要修改請點「修改日期」，會從面試日期重新選。",
+  ]
+    .filter((line) => line !== "")
+    .join("\n");
+}
+
+function replyForMenu({
+  text,
+  today,
+  nowHm = "00:00",
+  schedule = null,
+  booking = null,
+  profile = null,
+  pending = null,
+} = {}) {
+  const command = menuCommand(text);
+  const saved = asPending(pending);
+  const inFlow = saved?.menu === "book";
+  if (!command && !inFlow) return null;
+  if (!today) return null;
+
+  const profileData = profile || {};
+  const draft = draftFrom(saved, profileData);
+  const interviewCity = draft.interviewCity || (draft.applyCity === "南投" ? "" : draft.applyCity);
+  const restart = (step, extra = {}) => ({ ...draft, ...extra, menu: "book", step });
+  const human = {
+    text: "已為您轉接人工服務（@064lhzfu），請稍候同仁回覆。",
+    actions: [{ type: "human" }],
+    allowInHuman: true,
+  };
+  const menu = {
+    text: "請選擇要預約或取消。",
+    quickReplies: quickReplies([
+      { label: "我要預約", data: "m:reserve" },
+      { label: "我要取消", data: "m:cancel" },
+    ]),
+    actions: [],
+    allowInHuman: true,
+  };
+  const askName = {
+    text: "請輸入您的姓名。",
+    actions: [{ type: "pending", picked: restart("name") }, { type: "touch", name: draft.name || undefined }].filter(
+      (item) => item.type !== "touch" || item.name,
+    ),
+    allowInHuman: true,
+  };
+  const askPhone = (name) => ({
+    text: "請輸入您的手機號碼，例如：0912345678。",
+    actions: [{ type: "pending", picked: restart("phone", { name }) }, { type: "touch", name }],
+    allowInHuman: true,
+  });
+  const askCities = (name, phone) => ({
+    text: "請點選面試縣市。",
+    quickReplies: cityButtons(),
+    actions: [
+      { type: "pending", picked: restart("city", { name, phone }) },
+      { type: "touch", name, phone },
+    ],
+    allowInHuman: true,
+  });
+
+  if (command === "m:hello") {
+    return {
+      text: "您好，請點選下方功能。",
+      quickReplies: quickReplies([
+        { label: "預約／取消", data: "m:menu" },
+        { label: "我的面試", data: "m:mine" },
+        { label: "人工服務", data: "m:human" },
+      ]),
+      actions: [],
+      allowInHuman: true,
+    };
+  }
+  if (command === "m:menu") return menu;
+  if (command === "m:human") return human;
+  if (command === "m:mine") {
+    const place = placeById(profileData.officeId);
+    const mine = composeMine(booking, place ? { address: place.address } : officeForCity(interviewCity || draft.applyCity || "台中"));
+    return { text: mine, actions: [], allowInHuman: true };
+  }
+  if (command === "m:cancel") {
+    if (!booking) return { text: "目前沒有尚未開始的預約。", quickReplies: menu.quickReplies, actions: [], allowInHuman: true };
+    return { text: "已幫您取消這次面試。若要再約，請點「我要預約」。", actions: [{ type: "cancel" }, { type: "clear_pending" }], quickReplies: menu.quickReplies, allowInHuman: true };
+  }
+
+  const begin = () => {
+    if (looksLikeForeignApplicant(text) && command !== "m:reserve") return human;
+    const name = profileData.namePicked ? profileData.name : draft.name;
+    const phone = normalizePhone(profileData.phone || draft.phone);
+    if (!profileData.namePicked && !draft.name) return askName;
+    if (!phone) return askPhone(name || draft.name);
+    return askCities(name || draft.name, phone);
+  };
+  if (command === "m:reserve") return begin();
+
+  if (command.startsWith("m:city:") || command.startsWith("m:nantou:")) {
+    const city = command.split(":").pop();
+    if (!TAP_CITIES.includes(city) && city !== "台中" && city !== "彰化") {
+      return { text: "請點選下方的縣市。", quickReplies: cityButtons(), actions: [] };
+    }
+    if (command.startsWith("m:city:") && city === "南投") {
+      return {
+        text: "目前南投的面試會在台中或彰化。請問您方便到台中或彰化面試呢？",
+        quickReplies: quickReplies([
+          { label: "台中", data: "m:nantou:台中" },
+          { label: "彰化", data: "m:nantou:彰化" },
+        ]),
+        actions: [
+          { type: "pending", picked: restart("nantou", { applyCity: "南投", interviewCity: "" }) },
+          { type: "touch", city: "南投", interviewCity: "" },
+        ],
+      };
+    }
+    const applyCity = command.startsWith("m:nantou:") ? "南投" : city;
+    const days = bookableDays(schedule, city, today, nowHm);
+    if (!days.length) {
+      return {
+        text: `目前${city}沒有可預約的日期，請改選其他縣市。`,
+        quickReplies: cityButtons(),
+        actions: [{ type: "pending", picked: restart("city", { applyCity, interviewCity: city }) }],
+      };
+    }
+    return {
+      text: `請點選${city}的面試日期。`,
+      quickReplies: dateButtons(days),
+      actions: [
+        { type: "pending", picked: restart("date", { applyCity, interviewCity: city, date: "", start: "", end: "", officeId: "" }) },
+        { type: "touch", city: applyCity, interviewCity: city },
+      ],
+    };
+  }
+
+  if (command.startsWith("m:date:") || command === "m:redate") {
+    const city = interviewCity;
+    const days = city ? bookableDays(schedule, city, today, nowHm) : [];
+    const date = command.startsWith("m:date:") ? command.slice("m:date:".length) : "";
+    const pickedDay = days.find((item) => item.date === date);
+    if (!pickedDay) {
+      return {
+        text: days.length ? "請點選面試日期。" : "請先點選縣市。",
+        quickReplies: days.length ? dateButtons(days) : cityButtons(),
+        actions: [{ type: "pending", picked: restart(days.length ? "date" : "city", { start: "", end: "", officeId: "" }) }],
+      };
+    }
+    return {
+      text: `請點選 ${shortDate(date)}（禮拜${DAY_ZH[pickedDay.day]}）的時段。`,
+      quickReplies: timeButtons(pickedDay.slots),
+      actions: [{ type: "pending", picked: restart("time", { date, start: "", end: "", officeId: "" }) }],
+    };
+  }
+
+  if (command.startsWith("m:time:")) {
+    const range = command.slice("m:time:".length);
+    const [start, end] = range.split("-");
+    const days = interviewCity ? bookableDays(schedule, interviewCity, today, nowHm) : [];
+    const pickedDay = days.find((item) => item.date === draft.date);
+    const slot = pickedDay?.slots.find((item) => item.start === start && item.end === end);
+    if (!slot) {
+      return {
+        text: "請點選下方的時段。",
+        quickReplies: pickedDay ? timeButtons(pickedDay.slots) : dateButtons(days),
+        actions: [{ type: "pending", picked: restart(pickedDay ? "time" : "date") }],
+      };
+    }
+    return {
+      text: "請點選面試地點。",
+      quickReplies: placeButtons(interviewCity),
+      actions: [{ type: "pending", picked: restart("place", { start: slot.start, end: slot.end }) }],
+    };
+  }
+
+  if (command.startsWith("m:place:")) {
+    const place = placeById(command.slice("m:place:".length));
+    const allowed = TAP_PLACES[interviewCity] || [];
+    if (!place || !allowed.some((item) => item.id === place.id) || !draft.date || !draft.start) {
+      return {
+        text: "請點選下方的面試地點。",
+        quickReplies: placeButtons(interviewCity),
+        actions: [{ type: "pending", picked: restart("place") }],
+      };
+    }
+    const next = restart("confirm", { officeId: place.id });
+    return {
+      text: summaryText(next),
+      quickReplies: quickReplies([
+        { label: "確認", data: "m:ok" },
+        { label: "修改日期", data: "m:redate" },
+      ]),
+      actions: [{ type: "pending", picked: next }, { type: "touch", officeId: place.id }],
+    };
+  }
+
+  if (command === "m:ok") {
+    const place = placeById(draft.officeId);
+    const days = interviewCity ? bookableDays(schedule, interviewCity, today, nowHm) : [];
+    const pickedDay = days.find((item) => item.date === draft.date);
+    const slot = pickedDay?.slots.find((item) => item.start === draft.start && item.end === draft.end);
+    if (!place || !slot) {
+      return {
+        text: "這筆預約還不完整，請從面試日期重新選擇。",
+        quickReplies: dateButtons(days),
+        actions: [{ type: "pending", picked: restart("date", { start: "", end: "", officeId: "" }) }],
+      };
+    }
+    return {
+      text: [
+        "已為您完成預約。",
+        `姓名：${draft.name}`,
+        `電話：${draft.phone}`,
+        `縣市：${draft.applyCity || interviewCity}`,
+        `日期：${shortDate(draft.date)}（禮拜${DAY_ZH[weekday(draft.date)]}）`,
+        `時間：${draft.start}–${draft.end}`,
+        `地點：${place.address}`,
+        "若要改時間，請點「預約／取消」重新預約。",
+      ].join("\n"),
+      actions: [
+        {
+          type: "book",
+          picked: {
+            date: draft.date,
+            start: draft.start,
+            end: draft.end,
+            isoDay: weekday(draft.date),
+            officeId: interviewCity === "台中" ? "taichung" : place.id,
+            city: interviewCity,
+            branchId: place.id,
+          },
+        },
+        { type: "clear_pending" },
+        { type: "touch", name: draft.name, phone: draft.phone, city: draft.applyCity, interviewCity, officeId: place.id },
+      ],
+      quickReplies: quickReplies([
+        { label: "我的面試", data: "m:mine" },
+        { label: "預約／取消", data: "m:menu" },
+      ]),
+    };
+  }
+
+  if (inFlow && draft.step === "name" && !command) {
+    if (looksLikeForeignApplicant(text)) return human;
+    if (!looksLikePersonName(text)) return { text: "請輸入您的真實姓名。", actions: [{ type: "pending", picked: restart("name") }] };
+    const name = cleanLineText(text);
+    return askPhone(name);
+  }
+  if (inFlow && draft.step === "phone" && !command) {
+    const phone = normalizePhone(text);
+    if (!phone) {
+      return { text: "手機號碼請用 09 開頭的 10 碼，例如：0912345678。", actions: [{ type: "pending", picked: restart("phone") }] };
+    }
+    return askCities(draft.name, phone);
+  }
+  if (inFlow) {
+    const days = interviewCity ? bookableDays(schedule, interviewCity, today, nowHm) : [];
+    const buttons =
+      draft.step === "time" && draft.date
+        ? timeButtons(days.find((item) => item.date === draft.date)?.slots || [])
+        : draft.step === "place"
+          ? placeButtons(interviewCity)
+          : draft.step === "confirm"
+            ? quickReplies([
+                { label: "確認", data: "m:ok" },
+                { label: "修改日期", data: "m:redate" },
+              ])
+            : draft.step === "nantou"
+              ? quickReplies([
+                  { label: "台中", data: "m:nantou:台中" },
+                  { label: "彰化", data: "m:nantou:彰化" },
+                ])
+              : draft.step === "date"
+                ? dateButtons(days)
+                : cityButtons();
+    return { text: "請點選下方按鈕。", quickReplies: buttons, actions: [{ type: "pending", picked: restart(draft.step || "city") }] };
+  }
+  return null;
+}
+
 export function buildLineReply(options = {}) {
+  const menu = replyForMenu(options);
+  if (menu) {
+    if (!options.humanMode || menu.allowInHuman) {
+      if (!options.humanMode) return menu;
+      return { ...menu, actions: [{ type: "auto" }, ...(menu.actions || [])] };
+    }
+    return { text: "", silent: true, actions: [] };
+  }
   if (!options.humanMode) return replyFor(options);
   if (!RESUME_KINDS.includes(classifyLineText(options.text).kind)) return { text: "", silent: true, actions: [] };
   const reply = replyFor(options);

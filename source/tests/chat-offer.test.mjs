@@ -564,6 +564,135 @@ test("the slot's director decides which Taichung office the applicant goes to", 
   assert.equal(pendingDone.actions.find((a) => a.type === "book").picked.branchId, "taichung-extra-1");
 });
 
+test("tap menu walks through city, date, time, place, then confirm", () => {
+  const schedule = {
+    rules: [{ officeId: "taichung", pool: "general", capacity: 5, isoWeekdays: DEFAULT_TAICHUNG_WEEK }],
+  };
+  const today = "2026-11-16";
+  const profile = { namePicked: true, name: "王小明", phone: "0912345678" };
+  const hello = buildLineReply({ text: "m:hello", today });
+  assert.deepEqual(
+    hello.quickReplies.map((item) => item.label),
+    ["預約／取消", "我的面試", "人工服務"],
+  );
+
+  const menu = buildLineReply({ text: "預約／取消", today });
+  assert.deepEqual(
+    menu.quickReplies.map((item) => item.data),
+    ["m:reserve", "m:cancel"],
+  );
+
+  const cities = buildLineReply({ text: "m:reserve", today, nowHm: "09:00", profile, schedule });
+  assert.deepEqual(
+    cities.quickReplies.map((item) => item.label),
+    ["台中", "彰化", "南投", "桃園", "新竹", "嘉義"],
+  );
+
+  const nantou = buildLineReply({
+    text: "m:city:南投",
+    today,
+    nowHm: "09:00",
+    profile,
+    schedule,
+    pending: { menu: "book", step: "city", name: "王小明", phone: "0912345678" },
+  });
+  assert.match(nantou.text, /台中或彰化/);
+  assert.deepEqual(
+    nantou.quickReplies.map((item) => item.label),
+    ["台中", "彰化"],
+  );
+
+  const dates = buildLineReply({
+    text: "m:city:台中",
+    today,
+    nowHm: "09:00",
+    profile,
+    schedule,
+    pending: { menu: "book", step: "city", name: "王小明", phone: "0912345678" },
+  });
+  const dateData = dates.quickReplies.find((item) => item.data.startsWith("m:date:"))?.data;
+  assert.ok(dateData);
+  const times = buildLineReply({
+    text: dateData,
+    today,
+    nowHm: "09:00",
+    profile,
+    schedule,
+    pending: { menu: "book", step: "date", name: "王小明", phone: "0912345678", applyCity: "台中", interviewCity: "台中" },
+  });
+  assert.ok(times.quickReplies.some((item) => item.data === "m:time:14:00-16:00"));
+  const places = buildLineReply({
+    text: "m:time:14:00-16:00",
+    today,
+    nowHm: "09:00",
+    profile,
+    schedule,
+    pending: {
+      menu: "book",
+      step: "time",
+      name: "王小明",
+      phone: "0912345678",
+      applyCity: "台中",
+      interviewCity: "台中",
+      date: dateData.slice("m:date:".length),
+    },
+  });
+  assert.deepEqual(
+    places.quickReplies.map((item) => item.displayText),
+    ["台中市北屯區文心路四段698號6樓之1", "台中市東區台中路77號R樓（7樓）"],
+  );
+  const review = buildLineReply({
+    text: "m:place:taichung-road",
+    today,
+    nowHm: "09:00",
+    profile,
+    schedule,
+    pending: {
+      menu: "book",
+      step: "place",
+      name: "王小明",
+      phone: "0912345678",
+      applyCity: "台中",
+      interviewCity: "台中",
+      date: dateData.slice("m:date:".length),
+      start: "14:00",
+      end: "16:00",
+    },
+  });
+  assert.match(review.text, /請核對預約資訊/);
+  assert.match(review.text, /台中路77號/);
+  assert.deepEqual(
+    review.quickReplies.map((item) => item.label),
+    ["確認", "修改日期"],
+  );
+  const done = buildLineReply({
+    text: "m:ok",
+    today,
+    nowHm: "09:00",
+    profile,
+    schedule,
+    pending: review.actions.find((item) => item.type === "pending").picked,
+  });
+  assert.equal(done.actions.find((item) => item.type === "book").picked.start, "14:00");
+  assert.match(done.text, /已為您完成預約/);
+  assert.doesNotMatch(done.text, /沒有對到可預約的時段/);
+
+  const again = buildLineReply({
+    text: "m:redate",
+    today,
+    nowHm: "09:00",
+    profile,
+    schedule,
+    pending: review.actions.find((item) => item.type === "pending").picked,
+  });
+  assert.match(again.text, /面試日期/);
+  assert.ok(again.quickReplies[0].data.startsWith("m:date:"));
+
+  const staff = buildLineReply({ text: "m:human", today });
+  assert.equal(staff.actions[0].type, "human");
+  assert.match(staff.text, /@064lhzfu/);
+});
+
 test("foreign applicants booking an interview still go to staff", () => {
   const english = buildLineReply({
     text: "Hi, I want to book an interview",
