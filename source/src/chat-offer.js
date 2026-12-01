@@ -167,10 +167,29 @@ export function slotPlaceLabeler(city, schedule) {
   if (officesForCity(city, schedule).length < 2) return null;
   const base = officeForCity(city);
   return (day, start) => {
-    const directorId = slotDirectorId(schedule, base.id, day, start);
-    const place = officeOfDirector(city, schedule, directorId).label;
-    const name = String(directorById(schedule, directorId)?.name || "").trim();
-    return name ? `${place}-${name}` : place;
+    const asg = schedule?.assignments || {};
+    const prefix = `${base.id}|general|${day}|${start}`;
+    const labels = [];
+    const seen = new Set();
+    const keys = Object.keys(asg).filter((k) => k === prefix || k.startsWith(prefix + "|"));
+    const use = keys.filter((k) => k.startsWith(prefix + "|"));
+    for (const k of use.length ? use : keys) {
+      const directorId = asg[k];
+      const place = officeOfDirector(city, schedule, directorId).label;
+      const name = String(directorById(schedule, directorId)?.name || "").trim();
+      const label = name ? `${place}-${name}` : place;
+      if (label && !seen.has(label)) {
+        seen.add(label);
+        labels.push(label);
+      }
+    }
+    if (!labels.length) {
+      const directorId = slotDirectorId(schedule, base.id, day, start);
+      const place = officeOfDirector(city, schedule, directorId).label;
+      const name = String(directorById(schedule, directorId)?.name || "").trim();
+      return name ? `${place}-${name}` : place;
+    }
+    return labels.join("／");
   };
 }
 

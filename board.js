@@ -13,7 +13,16 @@ import {
   OFFICES as INTERVIEW_OFFICES,
   DEFAULT_CITY_RULES,
   DEFAULT_TAICHUNG_WEEK,
-} from "./source/src/chat-offer.js?v=redesign4";
+} from "./source/src/chat-offer.js?v=slotfix1";
+import {
+  listDaySlots,
+  upsertSlot,
+  removeDaySlot,
+  slotConflict as slotConflictAt,
+  slotKey as makeSlotKey,
+  parseSlotRef,
+  slotRef,
+} from "./source/src/schedule-slots.mjs?v=slotfix1";
 
 const DAY = ["", "一", "二", "三", "四", "五", "六", "日"];
 const OFFICES = { taichung: "台中", hsinchu: "新竹", taoyuan: "桃園", changhua: "彰化", chiayi: "嘉義", nantou: "南投" };
@@ -69,7 +78,7 @@ const rangeLabel = (value) => {
   return p.start ? p.start + "–" + p.end : "";
 };
 const rangeToken = (start, end) => start + "-" + (end || addMinutes(start, 120));
-const slotKey = (o, p, d, t) => o + "|" + p + "|" + d + "|" + (parseRange(t).start || t);
+const slotKey = (o, p, d, t, b = "") => makeSlotKey(o, p, d, t, b);
 const color = (id) => {
   const p = ["#0f7a56", "#1d6fbf", "#b45309", "#7c3aed", "#be185d", "#0f766e"];
   let h = 0;
@@ -278,19 +287,21 @@ function markDirty(msg, move) {
     });
 }
 
-function bookingsOnWeekdaySlot(day, start) {
+function bookingsOnWeekdaySlot(day, start, directorId = "") {
   const city = currentCity();
   return bookings.filter((b) => {
     if (b.start_time !== start || !b.interview_date || b.interview_date < taipeiToday()) return false;
     if (isoWeekday(b.interview_date) !== Number(day)) return false;
     const person = candidates.find((x) => x.id === b.candidate_id);
-    return (person?.interview_city || person?.apply_city || "") === city;
+    if ((person?.interview_city || person?.apply_city || "") !== city) return false;
+    if (directorId && b.director_id && b.director_id !== directorId) return false;
+    return true;
   });
 }
 
 async function rescheduleMatchingBookings(move) {
   if (!move?.oldStart || !move.newStart || !move.newEnd) return [];
-  const rows = bookingsOnWeekdaySlot(move.day, move.oldStart);
+  const rows = bookingsOnWeekdaySlot(move.day, move.oldStart, move.directorId || "");
   if (!rows.length) return [];
   const unchanged = rows.every(
     (b) =>
@@ -443,12 +454,14 @@ function cityCandidates() {
   const city = currentCity();
   return candidates.filter((c) => (c.apply_city || "") === city || (c.interview_city || "") === city);
 }
-const slotBookings = (date, start) => {
+const slotBookings = (date, start, directorId = "") => {
   const city = currentCity();
   return bookings.filter((b) => {
     if (b.interview_date !== date || b.start_time !== start) return false;
     const c = candidates.find((x) => x.id === b.candidate_id);
-    return (c?.interview_city || c?.apply_city || "") === city;
+    if ((c?.interview_city || c?.apply_city || "") !== city) return false;
+    if (directorId && b.director_id && b.director_id !== directorId) return false;
+    return true;
   });
 };
 const activeBooking = (candidateId) =>
@@ -543,8 +556,32 @@ function directorBranch(d) {
   if (!choices.length) return null;
   return choices.find((o) => o.id === d.branchId) || choices[0];
 }
-function slotPlace(day, time) {
+function branchOfDirector(directorId) {
+  const d = board.directors.find((x) => x.id === directorId);
+  return directorBranch(d)?.id || "";
+}
+function daySlots(r, day) {
+  return listDaySlots({
+    assignments: board.assignments,
+    isoWeekdays: r.isoWeekdays,
+    officeId: r.officeId,
+    pool: r.pool,
+    day,
+    branchOfDirector,
+  });
+}
+function placeByBranch(officeId, branchId) {
+  const choices = branchChoices(officeId);
+  if (!choices.length) return null;
+  return choices.find((o) => o.id === branchId) || null;
+}
+function applySlotChange(r, next) {
+  board.assignments = next.assignments;
+  r.isoWeekdays = next.isoWeekdays;
+}
+function slotPlace(day, time, branchId = "") {
   const r = board.rules[board.officeIndex];
+  if (branchId) return placeByBranch(r.officeId, branchId) || directorBranch({ officeId: r.officeId, branchId });
   const dir = board.directors.find((d) => d.id === board.assignments[slotKey(r.officeId, r.pool, day, time)]);
   return dir ? directorBranch(dir) : null;
 }
@@ -575,26 +612,46 @@ function clampEnd(start, hours) {
   return end > start ? end : "";
 }
 
-function slotConflict(day, start, end, ignoreTime) {
+function slotConflict(day, start, end, ignoreTime, branchId = "", ignoreBranchId = "") {
   const r = board.rules[board.officeIndex];
-  return (r.isoWeekdays[day] || []).some((time) => {
-    if (time === ignoreTime) return false;
-    const p = parseRange(time);
-    return p.start < end && start < p.end;
+  return slotConflictAt({
+    assignments: board.assignments,
+    isoWeekdays: r.isoWeekdays,
+    officeId: r.officeId,
+    pool: r.pool,
+    day,
+    start,
+    end,
+    branchId,
+    ignoreTime,
+    ignoreBranchId: ignoreBranchId || (ignoreTime ? branchId : ""),
+    branchOfDirector,
   });
 }
 
-function assignDirectorToCell(day, hour, directorId) {
+function assignDirectorToCell(day, hour, directorId, branchId = "") {
   const r = board.rules[board.officeIndex];
   const dir = board.directors.find((d) => d.id === directorId);
   if (!dir) return;
-  const covering = (r.isoWeekdays[day] || []).find((time) => {
-    const p = parseRange(time);
-    return p.start <= hour && hour < p.end;
+  const placeId = branchId || branchOfDirector(dir.id);
+  const covering = daySlots(r, day).find((slot) => {
+    const p = parseRange(slot.time);
+    return p.start <= hour && hour < p.end && (slot.branchId || "") === (placeId || "");
   });
   if (covering) {
-    board.assignments[slotKey(r.officeId, r.pool, day, covering)] = dir.id;
-    markDirty(`${dir.name} 改排在星期${DAY[day]} ${rangeLabel(covering)}`);
+    applySlotChange(r, upsertSlot({
+      assignments: board.assignments,
+      isoWeekdays: r.isoWeekdays,
+      officeId: r.officeId,
+      pool: r.pool,
+      day,
+      time: covering.time,
+      branchId: covering.branchId || placeId,
+      directorId: dir.id,
+      oldTime: covering.time,
+      oldBranchId: covering.branchId || placeId,
+    }));
+    markDirty(`${dir.name} 改排在星期${DAY[day]} ${rangeLabel(covering.time)}`);
     return;
   }
   const hours = board.slotHours === 1 ? 1 : 2;
@@ -603,27 +660,37 @@ function assignDirectorToCell(day, hour, directorId) {
     toast("這個鐘點無法再加時段。");
     return;
   }
-  if (slotConflict(day, hour, end)) {
-    toast("此時段跟已有的格子重疊，請改拉到空白格。");
+  if (slotConflict(day, hour, end, "", placeId)) {
+    toast("此時段跟同一地點已有的格子重疊，請改拉到空白格。");
     return;
   }
   const time = rangeToken(hour, end);
-  r.isoWeekdays[day] = [...(r.isoWeekdays[day] || []), time].sort();
-  board.assignments[slotKey(r.officeId, r.pool, day, time)] = dir.id;
+  applySlotChange(r, upsertSlot({
+    assignments: board.assignments,
+    isoWeekdays: r.isoWeekdays,
+    officeId: r.officeId,
+    pool: r.pool,
+    day,
+    time,
+    branchId: placeId,
+    directorId: dir.id,
+  }));
   markDirty(`${dir.name} 已排進星期${DAY[day]} ${hour}–${end}`);
 }
 
-function relocateSlot(fromDay, fromTime, toDay, toHour) {
+function relocateSlot(fromDay, fromTime, toDay, toHour, branchId = "") {
   const r = board.rules[board.officeIndex];
   const p = parseRange(fromTime);
   if (fromDay === toDay && p.start === toHour) return;
-  const covering = (r.isoWeekdays[toDay] || []).find((time) => {
-    const q = parseRange(time);
-    return q.start <= toHour && toHour < q.end;
+  const placeId = branchId || branchOfDirector(board.assignments[slotKey(r.officeId, r.pool, fromDay, fromTime, branchId)] || board.assignments[slotKey(r.officeId, r.pool, fromDay, fromTime)]);
+  const covering = daySlots(r, toDay).find((slot) => {
+    const q = parseRange(slot.time);
+    return q.start <= toHour && toHour < q.end && (slot.branchId || "") === (placeId || "");
   });
-  const dirId = board.assignments[slotKey(r.officeId, r.pool, fromDay, fromTime)];
+  const fromSlot = daySlots(r, fromDay).find((slot) => slot.time === fromTime && (slot.branchId || "") === (placeId || ""));
+  const dirId = fromSlot?.directorId || board.assignments[slotKey(r.officeId, r.pool, fromDay, fromTime, placeId)] || board.assignments[slotKey(r.officeId, r.pool, fromDay, fromTime)];
   if (covering) {
-    if (dirId) assignDirectorToCell(toDay, toHour, dirId);
+    if (dirId) assignDirectorToCell(toDay, toHour, dirId, placeId);
     return;
   }
   const end = clampEnd(toHour, slotSpan(fromTime));
@@ -631,36 +698,67 @@ function relocateSlot(fromDay, fromTime, toDay, toHour) {
     toast("這個鐘點無法再放時段。");
     return;
   }
-  if (slotConflict(toDay, toHour, end, fromDay === toDay ? fromTime : "")) {
-    toast("此時段跟已有的格子重疊，請改拉到空白格。");
+  if (slotConflict(toDay, toHour, end, fromDay === toDay ? fromTime : "", placeId, fromDay === toDay ? placeId : "")) {
+    toast("此時段跟同一地點已有的格子重疊，請改拉到空白格。");
     return;
   }
-  r.isoWeekdays[fromDay] = (r.isoWeekdays[fromDay] || []).filter((t) => t !== fromTime);
   const next = rangeToken(toHour, end);
-  r.isoWeekdays[toDay] = [...(r.isoWeekdays[toDay] || []), next].sort();
-  moveSlotMeta(slotKey(r.officeId, r.pool, fromDay, fromTime), slotKey(r.officeId, r.pool, toDay, next));
+  applySlotChange(r, upsertSlot({
+    assignments: board.assignments,
+    isoWeekdays: r.isoWeekdays,
+    officeId: r.officeId,
+    pool: r.pool,
+    day: toDay,
+    time: next,
+    branchId: placeId,
+    directorId: dirId,
+    oldTime: fromDay === toDay ? fromTime : "",
+    oldBranchId: fromDay === toDay ? placeId : "",
+  }));
+  if (fromDay !== toDay) {
+    applySlotChange(r, removeDaySlot({
+      assignments: board.assignments,
+      isoWeekdays: r.isoWeekdays,
+      officeId: r.officeId,
+      pool: r.pool,
+      day: fromDay,
+      time: fromTime,
+      branchId: placeId,
+    }));
+  }
   const dir = board.directors.find((d) => d.id === dirId);
   markDirty(`${dir?.name || "此時段"} 已改到星期${DAY[toDay]} ${toHour}–${end}`);
 }
 
-function resizeSlot(day, time) {
+function resizeSlot(day, time, branchId = "") {
   const r = board.rules[board.officeIndex];
   const p = parseRange(time);
+  const slot = daySlots(r, day).find((s) => s.time === time && (s.branchId || "") === (branchId || "")) || { branchId, directorId: board.assignments[slotKey(r.officeId, r.pool, day, time)] || "" };
+  const placeId = slot.branchId || branchId;
   const nextHours = slotSpan(time) <= 1 ? 2 : 1;
   const end = clampEnd(p.start, nextHours);
   if (!end) {
     toast("無法再加長這個時段。");
     return;
   }
-  if (slotConflict(day, p.start, end, time)) {
-    toast("加長後會跟隔壁時段重疊。");
+  if (slotConflict(day, p.start, end, time, placeId, placeId)) {
+    toast("加長後會跟同一地點的隔壁時段重疊。");
     return;
   }
   const next = rangeToken(p.start, end);
-  r.isoWeekdays[day] = (r.isoWeekdays[day] || []).map((t) => (t === time ? next : t)).sort();
-  const fromKey = slotKey(r.officeId, r.pool, day, time);
-  const dirId = board.assignments[fromKey] || "";
-  moveSlotMeta(fromKey, slotKey(r.officeId, r.pool, day, next));
+  const dirId = slot.directorId || "";
+  applySlotChange(r, upsertSlot({
+    assignments: board.assignments,
+    isoWeekdays: r.isoWeekdays,
+    officeId: r.officeId,
+    pool: r.pool,
+    day,
+    time: next,
+    branchId: placeId,
+    directorId: dirId,
+    oldTime: time,
+    oldBranchId: placeId,
+  }));
   markDirty(`已調整星期${DAY[day]} ${rangeLabel(next)}`, {
     day,
     oldStart: p.start,
@@ -1026,14 +1124,16 @@ function renderSchedule(r) {
     .map((day) => {
       const ymd = dateForDay(weekOffset, day);
       const closed = isDateClosed(ymd);
-      const times = [...(r.isoWeekdays[day] || [])].sort();
-      const cards = times
-        .map((time) => {
-          const dir = board.directors.find((d) => d.id === board.assignments[slotKey(r.officeId, r.pool, day, time)]) || group(r)[0];
-          const n = slotBookings(ymd, parseRange(time).start).length;
+      const slots = daySlots(r, day);
+      const cards = slots
+        .map((slot) => {
+          const time = slot.time;
+          const dir = board.directors.find((d) => d.id === slot.directorId) || group(r)[0];
+          const n = slotBookings(ymd, slot.start, slot.directorId).length;
           const full = n >= r.capacity;
-          const place = slotPlace(day, time);
-          return `<div class="slot${full ? " full" : ""}${closed ? " off" : ""}" style="--c:${color(dir?.id || "x")}" data-act="open-slot" data-id="${day}|${esc(time)}" role="button" tabindex="0"><div class="s-top"><b>${esc(dir?.name || "尚未指定")}</b><span class="s-n">${n}/${r.capacity}${full ? " 滿" : ""}</span></div><small>${esc([dir?.unit, rangeLabel(time)].filter(Boolean).join(" · "))}</small>${place?.label ? `<small>${esc(place.label)}</small>` : ""}<button type="button" class="s-edit" data-act="edit-slot" data-id="${day}|${esc(time)}" title="改時間／處長">${ico("pen", 13)}</button></div>`;
+          const place = placeByBranch(r.officeId, slot.branchId) || slotPlace(day, time, slot.branchId);
+          const ref = esc(slotRef(day, time, slot.branchId));
+          return `<div class="slot${full ? " full" : ""}${closed ? " off" : ""}" style="--c:${color(dir?.id || "x")}" data-act="open-slot" data-id="${ref}" role="button" tabindex="0"><div class="s-top"><b>${esc(dir?.name || "尚未指定")}</b><span class="s-n">${n}/${r.capacity}${full ? " 滿" : ""}</span></div><small>${esc([dir?.unit, rangeLabel(time)].filter(Boolean).join(" · "))}</small>${place?.label ? `<small>${esc(place.label)}</small>` : ""}<button type="button" class="s-edit" data-act="edit-slot" data-id="${ref}" title="改時間／處長／地點">${ico("pen", 13)}</button></div>`;
         })
         .join("");
       return `<div class="day${ymd === today ? " today" : ""}${closed ? " closed" : ""}"><div class="d-head"><b>星期${DAY[day]}</b><small>${esc(ymd.slice(5).replace("-", "/"))}</small>${closed ? `<button type="button" class="d-link" data-act="open-day" data-id="${esc(ymd)}">已停面 · 恢復</button>` : `<button type="button" class="d-link" data-act="close-day" data-id="${esc(ymd)}">停面這天</button>`}</div>${cards}${closed ? '<div class="d-off">這天不開放面試</div>' : `<button type="button" class="add-slot" data-act="add-slot" data-id="${day}">${ico("plus", 14)} 加時段</button>`}</div>`;
@@ -1044,7 +1144,7 @@ function renderSchedule(r) {
     .join("");
   const weekLabel = `${fmtMD(dateForDay(weekOffset, 1))} – ${fmtMD(dateForDay(weekOffset, 7))}`;
   return `<section id="sched" class="sec"><div class="sec-head"><div><h1>排班表</h1><p>點時段看名單，鉛筆改時間或處長。改完自動存。</p></div><div class="tools"><div class="seg">${officeTabs}</div></div></div>
-<div class="card pad dir-bar"><div class="card-h"><h2>${esc(OFFICES[r.officeId] || "")}處長 <small class="muted">${group(r).length} 位</small></h2><button class="btn" data-act="add-dir">${ico("plus", 14)} 新增處長</button></div><div class="dir-row">${dirs || '<p class="hint-card">還沒有處長，請先新增。</p>'}</div><p class="muted sm">先點一位處長，再按下面的「加時段」，就會排他。</p></div>
+<div class="card pad dir-bar"><div class="card-h"><h2>${esc(OFFICES[r.officeId] || "")}處長 <small class="muted">${group(r).length} 位</small></h2><button class="btn" data-act="add-dir">${ico("plus", 14)} 新增處長</button></div><div class="dir-row">${dirs || '<p class="hint-card">還沒有處長，請先新增。</p>'}</div><p class="muted sm">同一時段可以在不同地點各設一場。先點一位處長，再按「加時段」。</p></div>
 <div class="card pad"><div class="wk-bar"><div class="wk"><button class="btn" data-act="week" data-id="${weekOffset - 1}">‹ 上一週</button><b>${esc(weekLabel)}</b><button class="btn" data-act="week" data-id="${weekOffset + 1}">下一週 ›</button>${weekOffset ? `<button class="btn ghost" data-act="week" data-id="0">回到本週</button>` : ""}</div><label class="mini">每場上限<input class="input num" id="cap" type="number" min="1" max="99" value="${r.capacity}"> 人</label></div>
 <div class="days">${cols}</div>
 <div class="legend sm"><span><i style="background:var(--acc)"></i>可預約</span><span><i style="background:var(--warn)"></i>已額滿</span><span><i style="background:var(--bad)"></i>停面</span><span class="muted">卡片左邊色條 = 處長；右上 = 已約／上限。每週時段固定重複，個別日期用「停面這天」。</span></div></div></section>`;
@@ -1126,19 +1226,20 @@ function drawerOptions(city) {
   const today = taipeiToday();
   for (let w = 0; w <= 2; w++)
     for (let day = 1; day <= 7; day++)
-      for (const time of r.isoWeekdays[day] || []) {
+      for (const slot of daySlots(r, day)) {
+        const time = slot.time;
         const date = dateForDay(w, day);
         if (date < today) continue;
-        const start = parseRange(time).start;
+        const start = slot.start;
         if (date === today && start <= taipeiNowHm()) continue;
         if (isDateClosed(date)) continue;
-        const n = slotBookingsCity(city, date, start).length;
-        const dir = board.directors.find((d) => d.id === board.assignments[slotKey(r.officeId, r.pool, day, time)]) || group(r)[0];
+        const dir = board.directors.find((d) => d.id === slot.directorId) || group(r)[0];
+        const n = slotBookingsCity(city, date, start).filter((b) => !dir?.id || !b.director_id || b.director_id === dir.id).length;
         const clash = dir
-          ? board.rules.some((o) => o !== r && (o.isoWeekdays[day] || []).some((t) => parseRange(t).start === start && board.assignments[slotKey(o.officeId, o.pool, day, t)] === dir.id))
+          ? board.rules.some((o) => o !== r && daySlots(o, day).some((s) => s.start === start && s.directorId === dir.id))
           : false;
-        const place = officeForSlot(city, board, date, start, dir?.id);
-        out.push({ r, date, day, time, start, n, left: r.capacity - n, dir, clash, place });
+        const place = placeByBranch(r.officeId, slot.branchId) || officeForSlot(city, board, date, start, dir?.id);
+        out.push({ r, date, day, time, start, n, left: r.capacity - n, dir, clash, place, branchId: slot.branchId || "" });
       }
   return out.sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
 }
@@ -1155,13 +1256,13 @@ function renderDrawer() {
   const opts = drawerOptions(drawer.city);
   const open = opts.filter((o) => o.left > 0);
   const shown = drawer.all ? open : open.slice(0, 6);
-  const chosen = open.find((o) => `${o.date}|${o.time}` === drawer.pick) || null;
+  const chosen = open.find((o) => `${o.date}|${o.time}|${o.branchId || ""}` === drawer.pick) || null;
   const who = people.length === 1
     ? `<div class="who"><b>${esc(people[0].name)}</b><small>${esc([people[0].phone, people[0].job, cityOf(people[0]) && "想在" + cityOf(people[0]) + "面試"].filter(Boolean).join(" · "))}</small></div>`
     : `<div class="who"><b>批次：${people.length} 位</b><small>${esc(people.map((p) => p.name).join("、"))}</small></div>`;
   const cityTabs = CITIES.filter((c) => c !== "南投").map((c) => `<button type="button" class="${drawer.city === c ? "on" : ""}" data-act="drawer-city" data-id="${c}">${c}</button>`).join("");
   const optHtml = shown
-    .map((o, i) => `<button type="button" class="opt${drawer.pick === `${o.date}|${o.time}` ? " on" : ""}" data-act="drawer-pick" data-id="${esc(o.date + "|" + o.time)}"><span><b>${esc(fmtMD(o.date))} ${esc(rangeLabel(o.time))}</b>${i === 0 ? ' <span class="pill ok">最快</span>' : ""}${o.clash ? ' <span class="pill warn">處長同時段另有場次</span>' : ""}<small>${esc([o.dir?.unit, o.dir?.name].filter(Boolean).join(" ") || "未指定處長")}${o.place?.label ? " · " + esc(o.place.label) : ""}</small></span><em class="${o.left <= 1 ? "t-warn" : ""}">剩 ${o.left} 位</em></button>`)
+    .map((o, i) => `<button type="button" class="opt${drawer.pick === `${o.date}|${o.time}|${o.branchId || ""}` ? " on" : ""}" data-act="drawer-pick" data-id="${esc(o.date + "|" + o.time + "|" + (o.branchId || ""))}"><span><b>${esc(fmtMD(o.date))} ${esc(rangeLabel(o.time))}</b>${i === 0 ? ' <span class="pill ok">最快</span>' : ""}${o.clash ? ' <span class="pill warn">處長同時段另有場次</span>' : ""}<small>${esc([o.dir?.unit, o.dir?.name].filter(Boolean).join(" ") || "未指定處長")}${o.place?.label ? " · " + esc(o.place.label) : ""}</small></span><em class="${o.left <= 1 ? "t-warn" : ""}">剩 ${o.left} 位</em></button>`)
     .join("");
   const warns = [];
   const booked = people.filter((p) => activeBooking(p.id));
@@ -1184,7 +1285,7 @@ ${preview ? `<pre class="line-copy">${esc(preview)}</pre>` : ""}
 }
 async function drawerConfirm() {
   const opts = drawerOptions(drawer.city);
-  const o = opts.find((x) => `${x.date}|${x.time}` === drawer.pick);
+  const o = opts.find((x) => `${x.date}|${x.time}|${x.branchId || ""}` === drawer.pick);
   if (!o) return;
   const range = parseRange(o.time);
   const done = [];
@@ -1356,12 +1457,18 @@ function dirForm(d) {
   );
 }
 
-function slotForm(day, time) {
+function slotForm(day, time, branchId = "") {
   const r = board.rules[board.officeIndex];
   const range = parseRange(time || "14:00");
-  const current = (!time && selectedDir && group(r).some((d) => d.id === selectedDir) ? selectedDir : "") || board.assignments[slotKey(r.officeId, r.pool, day, time || range.start)] || group(r)[0]?.id || "";
+  const currentSlot = time ? daySlots(r, day).find((s) => s.time === time && (s.branchId || "") === (branchId || "")) : null;
+  const current = (!time && selectedDir && group(r).some((d) => d.id === selectedDir) ? selectedDir : "") || currentSlot?.directorId || board.assignments[slotKey(r.officeId, r.pool, day, time || range.start, branchId)] || board.assignments[slotKey(r.officeId, r.pool, day, time || range.start)] || group(r)[0]?.id || "";
+  const places = branchChoices(r.officeId);
+  const selectedPlace = branchId || currentSlot?.branchId || branchOfDirector(current) || places[0]?.id || "";
+  const placeBox = places.length
+    ? `<label>面試地點<select name="branchId">${places.map((o) => `<option value="${esc(o.id)}" ${o.id === selectedPlace ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select></label>`
+    : "";
   modal(
-    `<h2>${time ? "調整這個時段" : "新增面試時間"}</h2><form id="slot-form" data-day="${day}" data-time="${esc(time || "")}"><label>開始時間<input name="start" type="time" value="${esc(range.start)}" required></label><label>結束時間<input name="end" type="time" value="${esc(range.end)}" required></label><label>這場由誰面試<select name="directorId">${group(r).map((d) => `<option value="${esc(d.id)}" ${d.id === current ? "selected" : ""}>${esc([d.unit, d.name].filter(Boolean).join(" "))}</option>`).join("")}</select></label>${time ? `<button type="button" class="danger" data-act="remove-slot" data-id="${day}|${time}">刪掉這個時段</button>` : ""}<button class="primary" type="submit">${time ? "儲存時段" : "加入時間表"}</button></form>`,
+    `<h2>${time ? "調整這個時段" : "新增面試時間"}</h2><form id="slot-form" data-day="${day}" data-time="${esc(time || "")}" data-branch="${esc(branchId || "")}"><label>開始時間<input name="start" type="time" value="${esc(range.start)}" required></label><label>結束時間<input name="end" type="time" value="${esc(range.end)}" required></label>${placeBox}<label>這場由誰面試<select name="directorId">${group(r).map((d) => `<option value="${esc(d.id)}" ${d.id === current ? "selected" : ""}>${esc([d.unit, d.name, directorBranch(d)?.label].filter(Boolean).join(" "))}</option>`).join("")}</select></label>${time ? `<button type="button" class="danger" data-act="remove-slot" data-id="${esc(slotRef(day, time, branchId))}">刪掉這個時段</button>` : ""}<button class="primary" type="submit">${time ? "儲存時段" : "加入時間表"}</button></form>`,
   );
 }
 
@@ -1374,13 +1481,14 @@ function candidateForm(c) {
 function openDayDetail(day) {
   const r = board.rules[board.officeIndex];
   const date = dateForDay(weekOffset, day);
-  const times = [...(r.isoWeekdays[day] || r.isoWeekdays[String(day)] || [])].sort();
-  const blocks = times
-    .map((time) => {
-      const start = parseRange(time).start;
-      const dirId = board.assignments[slotKey(r.officeId, r.pool, day, time)];
+  const slots = daySlots(r, day);
+  const blocks = slots
+    .map((slot) => {
+      const time = slot.time;
+      const start = slot.start;
+      const dirId = slot.directorId;
       const dir = board.directors.find((d) => d.id === dirId);
-      const seated = slotBookings(date, start);
+      const seated = slotBookings(date, start, dirId);
       const people = seated
         .map((b) => {
           const c = candidates.find((x) => x.id === b.candidate_id);
@@ -1388,7 +1496,7 @@ function openDayDetail(day) {
         })
         .join("");
       const who = [dir?.unit, dir?.name].filter(Boolean).join(" ") || "尚未指定處長";
-      const place = slotPlace(day, time);
+      const place = placeByBranch(r.officeId, slot.branchId) || slotPlace(day, time, slot.branchId);
       return `<section class="day-dir"><h3>${esc(who)}<small>${esc(rangeLabel(time))}${place?.label ? " · " + esc(place.label) : ""} · ${seated.length}/${r.capacity}</small></h3>${people ? `<ul class="day-people">${people}</ul>` : "<p>這場還沒有人。</p>"}</section>`;
     })
     .join("");
@@ -1397,13 +1505,14 @@ function openDayDetail(day) {
   );
 }
 
-function openSlot(day, time, preselect) {
+function openSlot(day, time, preselect, branchId = "") {
   const r = board.rules[board.officeIndex];
   const range = parseRange(time);
   const date = dateForDay(weekOffset, day);
+  const slot = daySlots(r, day).find((s) => s.time === time && (s.branchId || "") === (branchId || ""));
   const dir =
-    board.directors.find((d) => d.id === board.assignments[slotKey(r.officeId, r.pool, day, time)]) || group(r)[0];
-  const seated = slotBookings(date, range.start);
+    board.directors.find((d) => d.id === (slot?.directorId || board.assignments[slotKey(r.officeId, r.pool, day, time, branchId)] || board.assignments[slotKey(r.officeId, r.pool, day, time)])) || group(r)[0];
+  const seated = slotBookings(date, range.start, dir?.id);
   const free = cityCandidates().filter((c) => !activeBooking(c.id));
   const list = seated
     .map((b) => {
@@ -1411,8 +1520,9 @@ function openSlot(day, time, preselect) {
       return `<li>${esc(c?.name || "面試者")} ${esc(c?.phone || "")} <button type="button" class="danger" data-act="cancel-booking" data-id="${esc(b.id)}">取消</button></li>`;
     })
     .join("");
+  const place = placeByBranch(r.officeId, branchId || slot?.branchId) || slotPlace(day, time, branchId || slot?.branchId);
   modal(
-    `<h2>${date}（星期${DAY[day]}） ${esc(rangeLabel(time))}</h2><p>${esc([dir?.unit, dir?.name].filter(Boolean).join(" ") || "尚未指定處長")}${slotPlace(day, time) ? " · " + esc(slotPlace(day, time).label) : ""} · 已排 ${seated.length}/${r.capacity}</p>${list ? `<ul>${list}</ul>` : "<p>這場還沒有人。</p>"}<form id="assign-form" data-day="${day}" data-time="${esc(time)}" data-date="${date}"><label>把誰排進來<select name="candidateId">${free.length ? free.map((c) => `<option value="${esc(c.id)}" ${c.id === preselect ? "selected" : ""}>${esc(c.name)} ${esc(c.phone || "")}</option>`).join("") : "<option value=''>請先新增面試者</option>"}</select></label><button class="primary" ${free.length ? "" : "disabled"}>排進這個時段</button></form><p><button type="button" data-act="add-candidate">＋ 新增面試者</button> <button type="button" data-act="edit-slot" data-id="${day}|${time}">改時間／處長</button></p>`,
+    `<h2>${date}（星期${DAY[day]}） ${esc(rangeLabel(time))}</h2><p>${esc([dir?.unit, dir?.name].filter(Boolean).join(" ") || "尚未指定處長")}${place?.label ? " · " + esc(place.label) : ""} · 已排 ${seated.length}/${r.capacity}</p>${list ? `<ul>${list}</ul>` : "<p>這場還沒有人。</p>"}<form id="assign-form" data-day="${day}" data-time="${esc(time)}" data-branch="${esc(branchId || slot?.branchId || "")}" data-date="${date}"><label>把誰排進來<select name="candidateId">${free.length ? free.map((c) => `<option value="${esc(c.id)}" ${c.id === preselect ? "selected" : ""}>${esc(c.name)} ${esc(c.phone || "")}</option>`).join("") : "<option value=''>請先新增面試者</option>"}</select></label><button class="primary" ${free.length ? "" : "disabled"}>排進這個時段</button></form><p><button type="button" data-act="add-candidate">＋ 新增面試者</button> <button type="button" data-act="edit-slot" data-id="${esc(slotRef(day, time, branchId || slot?.branchId || ""))}">改時間／處長／地點</button></p>`,
   );
 }
 
@@ -1484,22 +1594,22 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (a === "slot-len") {
-    const [day, time] = v.split("|");
-    resizeSlot(Number(day), time);
+    const ref = parseSlotRef(v);
+    resizeSlot(ref.day, ref.time, ref.branchId);
     return;
   }
   if (a === "add-slot") return slotForm(Number(v));
   if (a === "edit-slot") {
-    const [day, time] = v.split("|");
-    return slotForm(Number(day), time);
+    const ref = parseSlotRef(v);
+    return slotForm(ref.day, ref.time, ref.branchId);
   }
   if (a === "open-slot") {
-    const [day, time] = v.split("|");
+    const ref = parseSlotRef(v);
     if (selectedDir) {
-      assignDirectorToCell(Number(day), parseRange(time).start, selectedDir);
+      assignDirectorToCell(ref.day, parseRange(ref.time).start, selectedDir, ref.branchId);
       return;
     }
-    return openDayDetail(Number(day));
+    return openDayDetail(ref.day);
   }
   if (a === "add-candidate") return candidateForm();
   if (a === "edit-candidate") return candidateForm(candidates.find((c) => c.id === v));
@@ -1601,11 +1711,18 @@ document.addEventListener("click", (e) => {
   }
   if (a === "remove-slot") {
     const r = board.rules[board.officeIndex],
-      [day, time] = v.split("|");
-    r.isoWeekdays[day] = (r.isoWeekdays[day] || []).filter((t) => t !== time);
-    moveSlotMeta(slotKey(r.officeId, r.pool, day, time), "");
+      ref = parseSlotRef(v);
+    applySlotChange(r, removeDaySlot({
+      assignments: board.assignments,
+      isoWeekdays: r.isoWeekdays,
+      officeId: r.officeId,
+      pool: r.pool,
+      day: ref.day,
+      time: ref.time,
+      branchId: ref.branchId,
+    }));
     if ($("#dialog").open) $("#dialog").close();
-    markDirty(`已移除星期${DAY[day]} ${rangeLabel(time)}`);
+    markDirty(`已移除星期${DAY[ref.day]} ${rangeLabel(ref.time)}`);
     return;
   }
   if (a === "reset-remind") {
@@ -1877,22 +1994,33 @@ document.addEventListener("submit", (e) => {
     const r = board.rules[board.officeIndex],
       day = f.dataset.day,
       oldTime = f.dataset.time,
+      oldBranchId = f.dataset.branch || "",
       start = String(data.start || "").slice(0, 5),
       end = String(data.end || "").slice(0, 5),
-      time = rangeToken(start, end);
+      time = rangeToken(start, end),
+      branchId = data.branchId || oldBranchId || branchOfDirector(data.directorId);
     if (!parseRange(start).start || !end || end <= start) {
       toast("請填開始與結束時間，例如 14:00 到 16:00。");
       return;
     }
-    r.isoWeekdays[day] = r.isoWeekdays[day] || [];
-    const oldDir = oldTime ? board.assignments[slotKey(r.officeId, r.pool, day, oldTime)] || "" : "";
-    const old = parseRange(oldTime);
-    if (oldTime && oldTime !== time) {
-      r.isoWeekdays[day] = r.isoWeekdays[day].filter((t) => t !== oldTime);
-      moveSlotMeta(slotKey(r.officeId, r.pool, day, oldTime), "");
+    if (slotConflict(day, start, end, oldTime, branchId, oldBranchId)) {
+      toast("此時段跟同一地點已有的時段重疊。");
+      return;
     }
-    if (!r.isoWeekdays[day].includes(time)) r.isoWeekdays[day] = [...r.isoWeekdays[day], time].sort();
-    board.assignments[slotKey(r.officeId, r.pool, day, time)] = data.directorId;
+    const oldDir = oldTime ? (daySlots(r, day).find((s) => s.time === oldTime && (s.branchId || "") === (oldBranchId || ""))?.directorId || "") : "";
+    const old = parseRange(oldTime);
+    applySlotChange(r, upsertSlot({
+      assignments: board.assignments,
+      isoWeekdays: r.isoWeekdays,
+      officeId: r.officeId,
+      pool: r.pool,
+      day,
+      time,
+      branchId,
+      directorId: data.directorId,
+      oldTime,
+      oldBranchId,
+    }));
     const changed = !oldTime || old.start !== start || old.end !== end || oldDir !== data.directorId;
     const move = oldTime && changed
       ? {
@@ -1905,7 +2033,8 @@ document.addEventListener("submit", (e) => {
         }
       : null;
     $("#dialog").close();
-    markDirty(oldTime ? `已更新星期${DAY[day]} ${rangeLabel(time)}` : `已加入星期${DAY[day]} ${rangeLabel(time)}`, move);
+    const placeName = placeByBranch(r.officeId, branchId)?.label || "";
+    markDirty(oldTime ? `已更新星期${DAY[day]} ${rangeLabel(time)}${placeName ? " " + placeName : ""}` : `已加入星期${DAY[day]} ${rangeLabel(time)}${placeName ? " " + placeName : ""}`, move);
   }
   if (f.id === "candidate-form") {
     guarded(async () => {
