@@ -803,8 +803,8 @@ export const TAP_PLACES = {
   桃園: [{ id: "taoyuan", label: "中壢環北路", address: "桃園市中壢區環北路400號13樓之6" }],
   新竹: [{ id: "hsinchu", label: "竹北光明五街", address: "新竹縣竹北市光明五街342號2樓" }],
   台中: [
-    { id: "taichung", label: "文心路", address: "台中市北屯區文心路四段698號6樓之1" },
-    { id: "taichung-road", label: "台中路", address: "台中市東區台中路77號R樓（7樓）" },
+    { id: "taichung", label: "北屯文心路", address: "台中市北屯區文心路四段698號6樓之1" },
+    { id: "taichung-road", label: "東區台中路", address: "台中市東區台中路77號R樓（7樓）" },
   ],
   彰化: [{ id: "changhua", label: "華山路", address: "彰化縣彰化市華山路37號11樓之4" }],
   嘉義: [{ id: "chiayi", label: "上海路", address: "嘉義市西區上海路175號2樓" }],

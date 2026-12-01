@@ -638,6 +638,14 @@ test("tap menu walks through city, date, time, place, then confirm", () => {
     },
   });
   assert.deepEqual(
+    places.quickReplies.map((item) => item.label),
+    ["北屯文心路", "東區台中路"],
+  );
+  assert.deepEqual(
+    places.quickReplies.map((item) => item.data),
+    ["m:place:taichung", "m:place:taichung-road"],
+  );
+  assert.deepEqual(
     places.quickReplies.map((item) => item.displayText),
     ["台中市北屯區文心路四段698號6樓之1", "台中市東區台中路77號R樓（7樓）"],
   );
