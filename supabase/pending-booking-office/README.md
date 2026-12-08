@@ -1,7 +1,10 @@
 # 預約記錄面試地點（pending-booking-office）
 
-狀態：**待處長核准**。這個資料夾的 SQL 還沒有在任何資料庫執行，兩個 edge function 也還沒部署。
-分支：`preview/remind-office`（不併入 main）。
+狀態：**已於 2026-12-08 上線（處長核准）**。分支：`preview/remind-office`（尚未併入 main；functions 不是從 main 自動部署）。
+- line-remind v30 → **v31**；line-webhook v49 → **v50**（verify_jwt 皆維持 false；`LINE_CANDIDATE_NOTICES` 未設＝關閉）
+- migration `booking_office_20261208`（= apply.sql）、`east_directors_20261208`（= apply-directors-optional.sql）已套用
+- `apply-delete-log.sql` **未套用**（待處長決定）
+- 部署前備份：分支 `backup/deployed-functions-20261208`（supabase/deploys/）
 
 ## 問題
 預約沒有存「面試者選的地點」，前一天提醒是從面試官反推地點；LINE 預約又一律排給北屯的面試官，
