@@ -163,6 +163,42 @@ export function officeForSlot(city, schedule, date, start, directorId = "") {
   return officeOfDirector(city, schedule, id);
 }
 
+function addressCore(address) {
+  const s = String(address || "").replace(/\s+/g, "");
+  const i = s.indexOf("號");
+  return i >= 0 ? s.slice(0, i + 1) : s;
+}
+
+/**
+ * 把預約／面試者記下的地點代號對到該縣市的辦公室。
+ * 接受後台排班的代號（taichung、taichung-extra-…）與 LINE 按鈕代號（taichung-road）；
+ * 按鈕代號用「地址到○號為止」對到排班裡的同一間。對不到回傳 null。
+ */
+export function findOffice(city, schedule, officeId) {
+  const raw = String(officeId || "").trim();
+  if (!raw) return null;
+  const list = officesForCity(city, schedule);
+  const direct = list.find((item) => item.id === raw);
+  if (direct) return direct;
+  const place = placeById(raw);
+  if (!place) return null;
+  const core = addressCore(place.address);
+  return list.find((item) => addressCore(item.address) === core) || null;
+}
+
+/** 提醒／通知要寫的地點：預約上的地點 → 面試者選的地點 → 依面試官推算（舊算法）。 */
+export function officeForBooking(
+  city,
+  schedule,
+  { date = "", start = "", directorId = "", bookingOfficeId = "", candidateOfficeId = "" } = {},
+) {
+  return (
+    findOffice(city, schedule, bookingOfficeId) ||
+    findOffice(city, schedule, candidateOfficeId) ||
+    officeForSlot(city, schedule, date, start, directorId)
+  );
+}
+
 export function slotPlaceLabeler(city, schedule) {
   if (officesForCity(city, schedule).length < 2) return null;
   const base = officeForCity(city);
@@ -1225,13 +1261,13 @@ function replyFor({
   const branches = knownCity ? officesForCity(knownCity, schedule) : [];
   const cityOffice = resolveOffice(knownCity || applyCity || "台中", schedule, "");
   const bookingOffice = booking
-    ? officeForSlot(
-        knownCity || applyCity || "台中",
-        schedule,
-        booking.interview_date || booking.date,
-        booking.start_time || booking.start,
-        booking.director_id,
-      )
+    ? officeForBooking(knownCity || applyCity || "台中", schedule, {
+        date: booking.interview_date || booking.date,
+        start: booking.start_time || booking.start,
+        directorId: booking.director_id,
+        bookingOfficeId: booking.office_id,
+        candidateOfficeId: p.officeId,
+      })
     : cityOffice;
   const gap = nextProfileGap(profile);
   const askCity = () => ({ text: composeAskCity(), actions: [] });

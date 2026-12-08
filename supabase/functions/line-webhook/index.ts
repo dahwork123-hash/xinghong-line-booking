@@ -45,7 +45,7 @@ function taipeiNowHm() {
     .slice(0, 5);
 }
 
-function directorFor(schedule, officeId, isoDay, start, parseSlotTime) {
+function directorFor(schedule, officeId, isoDay, start, parseSlotTime, branchId = "") {
   const wanted = String(officeId || "taichung").replace(/-extra-.*$/, "");
   const rule =
     (schedule?.rules || []).find((r) => r.officeId === wanted) ||
@@ -59,7 +59,15 @@ function directorFor(schedule, officeId, isoDay, start, parseSlotTime) {
   const resolvedOffice = rule.officeId || officeId || "taichung";
   const pool = rule.pool || "general";
   const key = resolvedOffice + "|" + pool + "|" + isoDay + "|" + start;
-  const id = assignments[key] || directors[0]?.id || "";
+  // 同一縣市有多個面試地點時，依面試者選的地點去找排班（key 後面加 |地點代號）。
+  const branch = String(branchId || "");
+  let id = branch ? assignments[key + "|" + branch] || "" : "";
+  if (!id && branch) {
+    const generic = (schedule?.directors || []).find((x) => x.id === assignments[key]);
+    if (generic && (generic.branchId || "") === branch) id = generic.id;
+    else id = directors.find((x) => (x.branchId || "") === branch)?.id || "";
+  }
+  if (!id) id = assignments[key] || directors[0]?.id || "";
   const d = (schedule?.directors || []).find((x) => x.id === id) || directors[0];
   return {
     id: d?.id || "",
@@ -165,7 +173,7 @@ async function lineName(token, userId) {
 const lastCityByUser = new Map();
 const lastInterviewByUser = new Map();
 
-async function applyActions(sb, schedule, userId, displayName, result, parseSlotTime) {
+async function applyActions(sb, schedule, userId, displayName, result, parseSlotTime, chat) {
   let booked = null;
   for (const action of result.actions || []) {
     if (action.type === "human" || action.type === "auto") {
@@ -212,7 +220,18 @@ async function applyActions(sb, schedule, userId, displayName, result, parseSlot
     }
     if (action.type === "book") {
       const picked = action.picked;
-      const meta = directorFor(schedule, picked.officeId || "taichung", picked.isoDay, picked.start, parseSlotTime);
+      // 面試者選的地點（轉成後台排班的代號）。同縣市只有一間辦公室時不用分地點找面試官。
+      const pickedCity = picked.city || "";
+      const placeOffice = chat?.findOffice(pickedCity, schedule, picked.branchId || "") || null;
+      const multi = (chat?.officesForCity(pickedCity, schedule) || []).length > 1;
+      const meta = directorFor(
+        schedule,
+        picked.officeId || "taichung",
+        picked.isoDay,
+        picked.start,
+        parseSlotTime,
+        multi ? placeOffice?.id || "" : "",
+      );
       const { data, error } = await sb.rpc("xinghong_line_book", {
         p_line_user_id: userId,
         p_line_name: displayName,
@@ -222,6 +241,7 @@ async function applyActions(sb, schedule, userId, displayName, result, parseSlot
         p_director_id: meta.id,
         p_director_label: meta.label,
         p_capacity: meta.capacity,
+        p_office_id: placeOffice?.id || "",
       });
       if (error) {
         const msg = String(error.message || error);
@@ -420,7 +440,7 @@ async function handleEvents(token, events) {
       pending: candidate?.line_pending || null,
     });
     if (result.silent) continue;
-    const booked = await applyActions(sb, schedule, userId, displayName, result, parseSlotTime);
+    const booked = await applyActions(sb, schedule, userId, displayName, result, parseSlotTime, chat);
     if (booked) {
       const fresh = await loadBoard(sb, userId, isActiveBooking, taipeiToday(), taipeiNowHm());
       await notifyDirectorBooked(token, sb, chat, fresh.schedule || schedule, booked, fresh.candidate || candidate);

@@ -3,6 +3,7 @@ import {
   composeReminder,
   composeDirectorNotice,
   composeInterviewNotice,
+  officeForBooking,
   officeForSlot,
   reminderTemplateFor,
 } from "./chat-offer.js";
@@ -61,12 +62,17 @@ Deno.serve(async (req) => {
     }
     const person = (board?.candidates || []).find((c) => c.id === row.candidate_id || c.line_user_id === row.line_user_id);
     const booked = (board?.bookings || []).find((b) => b.id === row.id);
-    const office = officeForSlot(
-      person?.interview_city || row.apply_city || "台中",
+    // 地點優先順序：預約上的地點 → 面試者選的地點 → 依面試官推算（舊算法）
+    const office = officeForBooking(
+      row.interview_city || person?.interview_city || row.apply_city || "台中",
       schedule,
-      row.interview_date,
-      row.start_time,
-      booked?.director_id,
+      {
+        date: row.interview_date,
+        start: row.start_time,
+        directorId: row.director_id || booked?.director_id,
+        bookingOfficeId: row.office_id || booked?.office_id,
+        candidateOfficeId: row.interview_office_id || person?.interview_office_id,
+      },
     );
     const text = composeReminder(
       row.interview_date,
@@ -88,12 +94,17 @@ Deno.serve(async (req) => {
       continue;
     }
     const person = (board?.candidates || []).find((c) => c.id === row.candidate_id);
-    const office = officeForSlot(
+    const booked = (board?.bookings || []).find((b) => b.id === row.id);
+    const office = officeForBooking(
       person?.interview_city || row.apply_city || "台中",
       schedule,
-      row.interview_date,
-      row.start_time,
-      row.director_id,
+      {
+        date: row.interview_date,
+        start: row.start_time,
+        directorId: row.director_id,
+        bookingOfficeId: booked?.office_id,
+        candidateOfficeId: person?.interview_office_id,
+      },
     );
     const text = composeDirectorNotice(row.kind, row, office);
     const ok = await push(token, row.notify_line, text);
@@ -104,7 +115,11 @@ Deno.serve(async (req) => {
   }
 
   let candidateNotices = 0;
-  const { data: noticeRows, error: noticeError } = await sb.rpc("xinghong_claim_candidate_notices");
+  // 「已為您安排面試」通知：目前線上版沒有這段，保持關閉；要開請在 Supabase 設 LINE_CANDIDATE_NOTICES=1。
+  const sendCandidateNotices = Deno.env.get("LINE_CANDIDATE_NOTICES") === "1";
+  const { data: noticeRows, error: noticeError } = sendCandidateNotices
+    ? await sb.rpc("xinghong_claim_candidate_notices")
+    : { data: [], error: null };
   if (noticeError) {
     console.error("xinghong_claim_candidate_notices", noticeError.message);
   } else {
