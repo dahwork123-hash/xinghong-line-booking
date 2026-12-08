@@ -263,3 +263,12 @@ dialog.drawer #dialog-close{display:none}
 .loc .del{flex:none;margin-top:16px;color:var(--bad)}
 @media (max-width:1100px){.tpl-main{grid-template-columns:1fr}}
 :root.dir-view .f-rail,:root.dir-view .f-pills{display:none}
+
+/* 面試後台登入（工具箱帳號） */
+:root.auth-locked .f-rail,:root.auth-locked .f-pills{display:none}
+#logout-btn[hidden]{display:none}
+.login-card{max-width:380px;margin:48px auto}
+.login-card h2{margin:0 0 4px}
+.login-card .login-hint{margin:0 0 16px;color:var(--ink-2);font-size:13.5px}
+.login-card input{width:100%}
+.login-card .login-msg{min-height:1.4em;margin:4px 0 12px;color:var(--bad);font-size:13px}

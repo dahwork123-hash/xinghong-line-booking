@@ -430,6 +430,7 @@ function syncBinds(dirs) {
 }
 
 async function refreshBinds() {
+  if (!authed) return;
   try {
     const data = await rpc("xinghong_board");
     if (syncBinds(data?.schedule?.directors)) {
@@ -467,10 +468,43 @@ const slotBookings = (date, start, directorId = "") => {
 const activeBooking = (candidateId) =>
   bookings.find((b) => b.candidate_id === candidateId && b.interview_date >= taipeiToday());
 
-async function rpc(name, args = {}) {
-  const { data, error } = await SB.rpc(name, args);
-  if (error) throw error;
+/* ===================== 登入（工具箱帳號）＋帶 token 的 RPC ===================== */
+const AUTH_KEY = "xinghong-board-auth-v1";
+let authToken = "";
+let authName = "";
+let authed = false;
+/** 資料庫尚未套用 interview-admin-auth（找不到帶 p_token 的函式）時，本次載入都走舊呼叫 */
+let legacyRpc = false;
+
+async function rawRpc(name, args = {}) {
+  const { data, error, status } = await SB.rpc(name, args);
+  if (error) {
+    if (status && error.status == null) error.status = status;
+    throw error;
+  }
   return data;
+}
+const isMissingFn = (err) =>
+  err?.code === "PGRST202" || err?.status === 404 || /could not find the function/i.test(String(err?.message || ""));
+const isAuthFail = (data) => !!data && typeof data === "object" && !Array.isArray(data) && data.ok === false && data.code === "auth";
+
+async function rpc(name, args = {}) {
+  if (!String(name).startsWith("xinghong_")) return rawRpc(name, args);
+  if (!legacyRpc) {
+    try {
+      const data = await rawRpc(name, { p_token: authToken, ...args });
+      if (isAuthFail(data)) {
+        authExpired(data.error);
+        throw new Error(data.error || "請先登入面試後台");
+      }
+      return data;
+    } catch (err) {
+      if (!isMissingFn(err)) throw err;
+      legacyRpc = true;
+      console.info("[面試後台] 相容模式：資料庫尚未套用登入權限（找不到帶 p_token 的 " + name + "），改用舊呼叫。");
+    }
+  }
+  return rawRpc(name, args);
 }
 
 async function loadCloud() {
@@ -1140,7 +1174,7 @@ function renderSchedule(r) {
     })
     .join("");
   const dirs = group(r)
-    .map((d) => `<div class="dir${selectedDir === d.id ? " on" : ""}" style="--c:${color(d.id)}"><button type="button" class="dir-main" data-act="pick-dir" data-id="${esc(d.id)}"><i></i><span><b>${esc(d.name)}</b><small>${esc([d.unit || d.title, directorBranch(d)?.label].filter(Boolean).join(" · "))}</small><small class="${d.notifyLine ? "t-ok" : "t-warn"}">${d.notifyLine ? "LINE 已綁定" : "尚未綁 LINE"}</small></span></button><div class="dir-acts"><button type="button" class="icon-btn" data-act="edit-dir" data-id="${esc(d.id)}" title="改姓名、地點、綁定 LINE">${ico("pen", 14)}</button><a class="icon-btn" href="?dir=${encodeURIComponent(d.id)}" target="_blank" rel="noopener" title="處長個人頁">${ico("ext", 14)}</a></div></div>`)
+    .map((d) => `<div class="dir${selectedDir === d.id ? " on" : ""}" style="--c:${color(d.id)}"><button type="button" class="dir-main" data-act="pick-dir" data-id="${esc(d.id)}"><i></i><span><b>${esc(d.name)}</b><small>${esc([d.unit || d.title, directorBranch(d)?.label].filter(Boolean).join(" · "))}</small><small class="${d.notifyLine ? "t-ok" : "t-warn"}">${d.notifyLine ? "LINE 已綁定" : "尚未綁 LINE"}</small></span></button><div class="dir-acts"><button type="button" class="icon-btn" data-act="edit-dir" data-id="${esc(d.id)}" title="改姓名、地點、綁定 LINE">${ico("pen", 14)}</button><a class="icon-btn" href="?dir=${encodeURIComponent(d.id)}" target="_blank" rel="opener" title="處長個人頁">${ico("ext", 14)}</a></div></div>`)
     .join("");
   const weekLabel = `${fmtMD(dateForDay(weekOffset, 1))} – ${fmtMD(dateForDay(weekOffset, 7))}`;
   return `<section id="sched" class="sec"><div class="sec-head"><div><h1>排班表</h1><p>點時段看名單，鉛筆改時間或處長。改完自動存。</p></div><div class="tools"><div class="seg">${officeTabs}</div></div></div>
@@ -1368,7 +1402,7 @@ function renderSettings(r) {
   const humanDir = board.directors.find((d) => d.id === board.humanNotifyId);
   const people = board.directors
     .filter((d) => d.officeId === r.officeId)
-    .map((d) => `<div class="pcard" style="--c:${color(d.id)}"><span class="av">${esc(d.name.slice(0, 1))}</span><div><b>${esc(d.name)}</b><small>${esc(d.unit || d.title)} · ${d.pool === "admin" ? "行政" : "一般職缺"}${directorBranch(d) ? " · " + esc(directorBranch(d).label) : ""}</small><small class="${d.notifyLine ? "" : "t-warn"}">${d.notifyLine ? "LINE已綁定" + (d.notifyLineName ? " · " + esc(d.notifyLineName) : "") : "尚未綁定 LINE · 碼 " + esc(d.bindCode || "")}</small></div><div class="pc-acts"><button class="btn" data-act="edit-dir" data-id="${esc(d.id)}">改姓名／綁定</button><a class="btn ghost" href="?dir=${encodeURIComponent(d.id)}" target="_blank" rel="noopener">個人頁</a></div></div>`)
+    .map((d) => `<div class="pcard" style="--c:${color(d.id)}"><span class="av">${esc(d.name.slice(0, 1))}</span><div><b>${esc(d.name)}</b><small>${esc(d.unit || d.title)} · ${d.pool === "admin" ? "行政" : "一般職缺"}${directorBranch(d) ? " · " + esc(directorBranch(d).label) : ""}</small><small class="${d.notifyLine ? "" : "t-warn"}">${d.notifyLine ? "LINE已綁定" + (d.notifyLineName ? " · " + esc(d.notifyLineName) : "") : "尚未綁定 LINE · 碼 " + esc(d.bindCode || "")}</small></div><div class="pc-acts"><button class="btn" data-act="edit-dir" data-id="${esc(d.id)}">改姓名／綁定</button><a class="btn ghost" href="?dir=${encodeURIComponent(d.id)}" target="_blank" rel="opener">個人頁</a></div></div>`)
     .join("");
   const feats = [
     ["批次排時段", "在面試者清單勾選多人一次排進同一場", "ok", "可用"],
@@ -2398,9 +2432,153 @@ $("#dialog")?.addEventListener("close", () => {
   $("#dialog").classList.remove("drawer");
 });
 
-try {
-  render();
-  loadCloud().then(render).catch((err) => toast("讀取雲端失敗：" + rpcError(err)));
-} catch (err) {
-  toast("畫面載入失敗，請按 Ctrl+F5：" + rpcError(err));
+/* ===================== 登入畫面 ===================== */
+function readAuth() {
+  try {
+    const s = JSON.parse(sessionStorage.getItem(AUTH_KEY) || "null");
+    return s && typeof s.token === "string" && s.token ? s : null;
+  } catch {
+    return null;
+  }
 }
+function saveAuth() {
+  try {
+    sessionStorage.setItem(AUTH_KEY, JSON.stringify({ token: authToken, name: authName }));
+  } catch {}
+}
+function clearAuth() {
+  authToken = "";
+  authName = "";
+  authed = false;
+  try {
+    sessionStorage.removeItem(AUTH_KEY);
+  } catch {}
+}
+function setAuthChrome() {
+  document.documentElement.classList.toggle("auth-locked", !authed);
+  const out = $("#logout-btn");
+  if (out) {
+    out.hidden = !authed;
+    out.title = authName ? "登出（" + authName + "）" : "登出";
+  }
+}
+function showLogin(msg = "") {
+  authed = false;
+  cloudReady = false;
+  setAuthChrome();
+  if ($("#dialog")?.open) $("#dialog").close();
+  const chips = $("#head-chips");
+  if (chips) chips.innerHTML = "";
+  $("#app").innerHTML = `<section class="card pad login-card">
+    <h2>登入面試後台</h2>
+    <p class="login-hint">請用工具箱帳號登入</p>
+    <form id="login-form" autocomplete="on">
+      <label class="fld">帳號<input name="username" autocomplete="username" required /></label>
+      <label class="fld">密碼<input name="password" type="password" autocomplete="current-password" required /></label>
+      <p class="login-msg" role="alert">${esc(msg)}</p>
+      <button type="submit" class="btn pri w100">登入</button>
+    </form>
+  </section>`;
+  $("#login-form input[name=username]")?.focus();
+}
+/** 回 {ok:true} / {ok:false, error}；xinghong_staff_check 不存在（SQL 未套用）時視同有權限 */
+async function checkStaff(token, { restored = false } = {}) {
+  try {
+    const r = await rawRpc("xinghong_staff_check", { p_token: token });
+    if (r?.ok) return { ok: true, name: r.name || "" };
+    return { ok: false, error: r?.error || "沒有面試後台權限" };
+  } catch (err) {
+    if (!isMissingFn(err)) throw err;
+    console.info("[面試後台] 相容模式：資料庫尚未套用登入權限（找不到 xinghong_staff_check），工具箱登入成功即視為有權限。");
+    if (restored) {
+      // 從 sessionStorage 還原時，至少確認工具箱 token 還有效
+      const me = await rawRpc("toolbox_me", { p_token: token });
+      if (!me?.ok) return { ok: false, error: me?.error || "登入已失效" };
+      return { ok: true, name: me.user?.name || "" };
+    }
+    return { ok: true, name: "" };
+  }
+}
+function startApp() {
+  authed = true;
+  setAuthChrome();
+  try {
+    render();
+    loadCloud().then(render).catch((err) => toast("讀取雲端失敗：" + rpcError(err)));
+  } catch (err) {
+    toast("畫面載入失敗，請按 Ctrl+F5：" + rpcError(err));
+  }
+}
+function authExpired(msg) {
+  if (!authed && !authToken) return;
+  clearAuth();
+  showLogin((msg || "請先登入面試後台") + "，請重新登入。");
+}
+async function doLogin(form) {
+  const btn = form.querySelector("button[type=submit]");
+  const msgEl = form.querySelector(".login-msg");
+  const username = String(form.username.value || "").trim();
+  const password = String(form.password.value || "");
+  if (btn) btn.disabled = true;
+  if (msgEl) msgEl.textContent = "登入中…";
+  try {
+    const data = await rawRpc("toolbox_enter", { p_username: username, p_password: password });
+    if (!data?.ok || !data.token) throw new Error(data?.error || "無法登入");
+    form.password.value = "";
+    const check = await checkStaff(data.token);
+    if (!check.ok) {
+      rawRpc("toolbox_logout", { p_token: data.token }).catch(() => {});
+      clearAuth();
+      if (msgEl) msgEl.textContent = "沒有面試後台權限，請洽處長";
+      return;
+    }
+    authToken = data.token;
+    authName = check.name || data.user?.name || data.user?.username || "";
+    saveAuth();
+    startApp();
+  } catch (err) {
+    if (msgEl) msgEl.textContent = rpcError(err) || "無法登入";
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+async function doLogout() {
+  const token = authToken;
+  clearAuth();
+  showLogin("已登出");
+  if (token) rawRpc("toolbox_logout", { p_token: token }).catch(() => {});
+}
+document.addEventListener(
+  "submit",
+  (e) => {
+    if (e.target?.id !== "login-form") return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    doLogin(e.target);
+  },
+  true,
+);
+document.addEventListener("click", (e) => {
+  if (e.target.closest?.("#logout-btn")) doLogout();
+});
+
+async function boot() {
+  const saved = readAuth();
+  if (!saved) return showLogin();
+  authToken = saved.token;
+  authName = saved.name || "";
+  try {
+    const check = await checkStaff(saved.token, { restored: true });
+    if (!check.ok) {
+      clearAuth();
+      return showLogin("登入已失效或沒有權限，請重新登入。");
+    }
+    if (check.name) authName = check.name;
+    saveAuth();
+    startApp();
+  } catch (err) {
+    // 網路錯誤：保留 token，讓使用者重新整理再試
+    $("#app").innerHTML = `<p class="hint-card">連線失敗，請重新整理：${esc(rpcError(err))}</p>`;
+  }
+}
+boot();
