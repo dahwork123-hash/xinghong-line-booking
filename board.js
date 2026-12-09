@@ -473,6 +473,11 @@ const AUTH_KEY = "xinghong-board-auth-v1";
 let authToken = "";
 let authName = "";
 let authed = false;
+/** 後台名單管理者（處長）。前端只用來決定入口顯示，真正權限在 SQL xinghong_staff_owner_id */
+const STAFF_OWNER_NAME = "簡為倢";
+let ownerHint = false;
+/** 後台名單頁狀態；status: idle | loading | ready | missing（SQL 未套用）| error */
+const staffUi = { status: "idle", rows: [], error: "", q: "", results: null, searching: false, searchSeq: 0, timer: 0 };
 /** 資料庫尚未套用 interview-admin-auth（找不到帶 p_token 的函式）時，本次載入都走舊呼叫 */
 let legacyRpc = false;
 
@@ -1451,6 +1456,14 @@ function renderChrome() {
 }
 
 function render() {
+  // #staff（後台名單）是獨立畫面，不依賴雲端面試資料；非處長一律導回預設頁
+  if (authed && isStaffRoute() && !new URLSearchParams(location.search).get("dir")) {
+    if (ownerHint) {
+      renderStaffRoute();
+      return;
+    }
+    leaveStaffHash();
+  }
   if (!cloudReady) {
     $("#app").innerHTML = `<div class="loading"><span class="f-ring"></span>正在載入面試資料…</div>`;
     return;
@@ -2432,6 +2445,326 @@ $("#dialog")?.addEventListener("close", () => {
   $("#dialog").classList.remove("drawer");
 });
 
+/* ===================== 後台名單（#staff，處長專用） =====================
+ * - 入口預設隱藏；登入後 xinghong_staff_check 回傳 name === STAFF_OWNER_NAME 才顯示。
+ * - 進 #staff 時再呼叫 xinghong_staff_list 確認；回 forbidden 就隱藏入口、導回預設頁。
+ * - 前端判斷只是 UI，真正權限在 SQL（xinghong_staff_owner_id）。
+ * - 只顯示 name／team／job_title／status／note／created_at，不顯示也不存放 username。
+ */
+const isStaffRoute = () => location.hash === "#staff";
+
+function setStaffEntry() {
+  const show = authed && ownerHint;
+  document.querySelectorAll(".staff-entry").forEach((el) => {
+    el.hidden = !show;
+  });
+}
+
+function resetStaffUi() {
+  clearTimeout(staffUi.timer);
+  Object.assign(staffUi, { status: "idle", rows: [], error: "", q: "", results: null, searching: false, timer: 0 });
+  staffUi.searchSeq += 1;
+}
+
+/** 拿掉網址的 #staff（不新增瀏覽紀錄） */
+function leaveStaffHash() {
+  if (!isStaffRoute()) return;
+  try {
+    history.replaceState(null, "", location.pathname + location.search);
+  } catch {
+    location.hash = "";
+  }
+}
+
+/** 非處長或權限被拒：隱藏入口、回預設頁 */
+function staffForbidden(msg) {
+  ownerHint = false;
+  setStaffEntry();
+  resetStaffUi();
+  leaveStaffHash();
+  render();
+  window.scrollTo(0, 0);
+  toast(msg || "只有處長可以管理後台名單。");
+}
+
+/**
+ * 呼叫後台名單 RPC。刻意不走 rpc()：
+ * rpc() 遇到「找不到函式」會把整個後台切到相容模式（不帶 token），這裡只要該頁顯示「尚未啟用」即可。
+ * 回傳 {ok:false, code:'missing'} 代表 SQL 未套用。
+ */
+async function staffRpc(name, args = {}) {
+  let data;
+  try {
+    data = await rawRpc(name, { p_token: authToken, ...args });
+  } catch (err) {
+    if (isMissingFn(err)) return { ok: false, code: "missing" };
+    throw err;
+  }
+  if (isAuthFail(data)) {
+    authExpired(data.error);
+    return { ok: false, code: "auth", error: data.error || "" };
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return { ok: false, error: "資料庫回應格式不對" };
+  return data;
+}
+
+/** 處理共通錯誤碼；回 true 代表已處理完（呼叫端直接結束） */
+function staffHandled(r) {
+  if (r?.code === "auth") return true; // authExpired 已回登入畫面
+  if (r?.code === "forbidden") {
+    staffForbidden(r.error);
+    return true;
+  }
+  if (r?.code === "missing") {
+    staffUi.status = "missing";
+    paintStaff();
+    return true;
+  }
+  return false;
+}
+
+const staffWhen = (t) => {
+  if (!t) return "—";
+  const d = new Date(t);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("zh-TW", { timeZone: "Asia/Taipei", year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+};
+
+function renderStaffRoute() {
+  renderChrome();
+  if ($("#staff-page")) return; // 已在名單頁：不重畫，避免清掉搜尋框與備註
+  $("#app").innerHTML = `<section id="staff-page" class="sec">
+  <div class="sec-head"><div><h1>後台名單</h1><p>誰可以用工具箱帳號登入面試後台。只有處長可以看到這一頁、加人或移除；移除後對方下次操作就會被登出。</p></div><div class="tools"><button type="button" class="btn ghost" data-act="staff-reload">重新整理</button></div></div>
+  <div class="card pad" id="staff-list"></div>
+  <div class="card pad" id="staff-add" hidden>
+    <div class="card-h"><h2>新增</h2><small>輸入姓名或處別（至少 2 個字）搜尋工具箱帳號，只會列出啟用中、還不在名單的人。</small></div>
+    <form id="staff-search-form" class="staff-search" autocomplete="off">
+      <input class="input" id="staff-q" name="q" maxlength="40" placeholder="例如：王小明、中一處" value="${esc(staffUi.q)}" />
+      <button type="submit" class="btn pri">搜尋</button>
+    </form>
+    <div id="staff-results" class="staff-results"></div>
+  </div>
+</section>`;
+  window.scrollTo(0, 0);
+  paintStaff();
+  loadStaff();
+}
+
+function paintStaff() {
+  const list = $("#staff-list");
+  const add = $("#staff-add");
+  if (!list) return;
+  if (add) add.hidden = staffUi.status !== "ready";
+  if (staffUi.status === "missing") {
+    list.innerHTML = `<p class="hint-card">尚未啟用：資料庫尚未套用後台名單功能</p>`;
+    return;
+  }
+  if (staffUi.status === "error") {
+    list.innerHTML = `<p class="hint-card">讀取名單失敗：${esc(staffUi.error)}</p><div class="row-gap"><button type="button" class="btn" data-act="staff-reload">再試一次</button></div>`;
+    return;
+  }
+  if (staffUi.status !== "ready") {
+    list.innerHTML = `<div class="loading"><span class="f-ring"></span>正在讀取名單…</div>`;
+    return;
+  }
+  const rows = staffUi.rows
+    .map((r) => {
+      const active = r.status === "active";
+      const st = active ? '<span class="pill ok">啟用中</span>' : `<span class="pill bad">已停用${r.status ? "（" + esc(r.status) + "）" : ""}</span>`;
+      const act = r.is_self
+        ? '<span class="pill acc">本人</span>'
+        : `<button type="button" class="btn danger" data-act="staff-remove" data-id="${esc(r.user_id)}">移除</button>`;
+      return `<tr><td><b class="nm">${esc(r.name || "（未命名）")}</b></td><td>${esc(r.team || "—")}</td><td>${esc(r.job_title || "—")}</td><td>${st}</td><td class="staff-note">${esc(r.note || "")}</td><td>${esc(staffWhen(r.created_at))}</td><td class="acts">${act}</td></tr>`;
+    })
+    .join("");
+  list.innerHTML = `<div class="card-h"><h2>目前名單</h2><span class="pill">${staffUi.rows.length} 人</span></div>${
+    staffUi.rows.length
+      ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>姓名</th><th>處別</th><th>職稱</th><th>狀態</th><th>備註</th><th>加入時間</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
+      : '<p class="empty">名單是空的。</p>'
+  }`;
+  paintStaffResults();
+}
+
+function paintStaffResults() {
+  const box = $("#staff-results");
+  if (!box) return;
+  if (staffUi.searching) {
+    box.innerHTML = `<div class="loading" style="padding:16px"><span class="f-ring"></span>搜尋中…</div>`;
+    return;
+  }
+  if (staffUi.results == null) {
+    box.innerHTML = "";
+    return;
+  }
+  // SQL 已排除名單內的人；前端再保險過濾一次，避免剛加入的人還留在結果裡
+  const inList = new Set(staffUi.rows.map((r) => r.user_id));
+  const list = staffUi.results.filter((r) => !inList.has(r.id));
+  if (!list.length) {
+    box.innerHTML = `<p class="empty">${staffUi.q.trim().length < 2 ? "請輸入至少 2 個字。" : "找不到符合、且還不在名單的啟用帳號。"}</p>`;
+    return;
+  }
+  const rows = list
+    .map(
+      (r) =>
+        `<tr><td><b class="nm">${esc(r.name || "（未命名）")}</b></td><td>${esc(r.team || "—")}</td><td>${esc(r.job_title || "—")}</td><td><input class="input" data-staff-note="${esc(r.id)}" maxlength="200" placeholder="備註（選填）" /></td><td class="acts"><button type="button" class="btn pri" data-act="staff-add" data-id="${esc(r.id)}">加入</button></td></tr>`,
+    )
+    .join("");
+  box.innerHTML = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>姓名</th><th>處別</th><th>職稱</th><th>備註</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>${
+    staffUi.results.length >= 20 ? '<p class="muted sm">最多顯示 20 筆，請輸入更完整的姓名或處別。</p>' : ""
+  }`;
+}
+
+async function loadStaff() {
+  staffUi.status = "loading";
+  paintStaff();
+  try {
+    const r = await staffRpc("xinghong_staff_list");
+    if (staffHandled(r)) return;
+    if (!r.ok) {
+      staffUi.status = "error";
+      staffUi.error = r.error || "無法讀取名單";
+    } else {
+      staffUi.rows = Array.isArray(r.rows) ? r.rows : [];
+      staffUi.status = "ready";
+    }
+  } catch (err) {
+    staffUi.status = "error";
+    staffUi.error = rpcError(err);
+  }
+  paintStaff();
+}
+
+async function searchStaff(raw) {
+  clearTimeout(staffUi.timer);
+  const q = String(raw ?? "").trim().slice(0, 40);
+  staffUi.q = q;
+  const seq = ++staffUi.searchSeq;
+  if (q.length < 2) {
+    staffUi.searching = false;
+    staffUi.results = q ? [] : null;
+    paintStaffResults();
+    return;
+  }
+  staffUi.searching = true;
+  paintStaffResults();
+  try {
+    const r = await staffRpc("xinghong_staff_search", { p_q: q });
+    if (seq !== staffUi.searchSeq) return; // 已有更新的搜尋
+    staffUi.searching = false;
+    if (staffHandled(r)) return;
+    if (!r.ok) {
+      staffUi.results = null;
+      paintStaffResults();
+      toast("搜尋失敗：" + (r.error || "請稍後再試"));
+      return;
+    }
+    // 只取需要的欄位（即使資料庫多回了什麼也不存）
+    staffUi.results = (Array.isArray(r.rows) ? r.rows : []).map((x) => ({ id: x.id, name: x.name, team: x.team, job_title: x.job_title }));
+    paintStaffResults();
+  } catch (err) {
+    if (seq !== staffUi.searchSeq) return;
+    staffUi.searching = false;
+    staffUi.results = null;
+    paintStaffResults();
+    toast("搜尋失敗：" + rpcError(err));
+  }
+}
+
+async function addStaff(id, btn) {
+  const person = (staffUi.results || []).find((x) => x.id === id);
+  if (!person) return;
+  if (staffUi.rows.some((r) => r.user_id === id)) {
+    toast(`${person.name || "這位"} 已在名單內。`);
+    return;
+  }
+  const noteEl = [...document.querySelectorAll("[data-staff-note]")].find((el) => el.dataset.staffNote === id);
+  const note = String(noteEl?.value || "").trim().slice(0, 200);
+  if (btn) btn.disabled = true;
+  try {
+    const r = await staffRpc("xinghong_staff_add", { p_user_id: id, p_note: note || null });
+    if (staffHandled(r)) return;
+    if (!r.ok) {
+      toast("加入失敗：" + (r.error || "請稍後再試"));
+      return;
+    }
+    toast(r.already ? `${person.name || "這位"} 已在名單內。` : `已把 ${person.name || "這位"} 加入後台名單。`);
+    staffUi.results = (staffUi.results || []).filter((x) => x.id !== id);
+    await loadStaff();
+  } catch (err) {
+    toast("加入失敗：" + rpcError(err));
+  } finally {
+    if (btn && btn.isConnected) btn.disabled = false;
+  }
+}
+
+async function removeStaff(id, btn) {
+  const person = staffUi.rows.find((r) => r.user_id === id);
+  if (!person || person.is_self) return;
+  const name = person.name || "這位";
+  if (!window.confirm(`確定把「${name}」移出後台名單？\n移除後對方就不能再用面試後台。`)) return;
+  if (btn) btn.disabled = true;
+  try {
+    const r = await staffRpc("xinghong_staff_remove", { p_user_id: id });
+    if (staffHandled(r)) return;
+    if (!r.ok) {
+      toast("移除失敗：" + (r.error || "請稍後再試"));
+      return;
+    }
+    toast(r.removed ? `已把 ${name} 移出後台名單。` : `${name} 原本就不在名單內。`);
+    await loadStaff();
+  } catch (err) {
+    toast("移除失敗：" + rpcError(err));
+  } finally {
+    if (btn && btn.isConnected) btn.disabled = false;
+  }
+}
+
+window.addEventListener("hashchange", () => {
+  if (!authed) return;
+  if (isStaffRoute()) {
+    if (!ownerHint) {
+      // 非處長直接輸入 #staff：導回預設頁
+      leaveStaffHash();
+      if ($("#staff-page")) render();
+      return;
+    }
+    render();
+    return;
+  }
+  // 從名單頁回到其他區塊：重畫主畫面後捲到對應錨點
+  if ($("#staff-page")) {
+    render();
+    const id = decodeURIComponent(location.hash.slice(1));
+    if (id) document.getElementById(id)?.scrollIntoView({ block: "start" });
+    else window.scrollTo(0, 0);
+  }
+});
+document.addEventListener("click", (e) => {
+  const b = e.target.closest?.("[data-act^='staff-']");
+  if (!b || !$("#staff-page")?.contains(b)) return;
+  const a = b.dataset.act;
+  if (a === "staff-reload") return void loadStaff();
+  if (a === "staff-add") return void addStaff(b.dataset.id, b);
+  if (a === "staff-remove") return void removeStaff(b.dataset.id, b);
+});
+document.addEventListener(
+  "submit",
+  (e) => {
+    if (e.target?.id !== "staff-search-form") return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    searchStaff(e.target.q?.value);
+  },
+  true,
+);
+document.addEventListener("input", (e) => {
+  if (e.target?.id !== "staff-q") return;
+  // 簡單 debounce：停止輸入 450ms 後自動搜尋
+  clearTimeout(staffUi.timer);
+  const value = e.target.value;
+  staffUi.timer = setTimeout(() => searchStaff(value), 450);
+});
+
 /* ===================== 登入畫面 ===================== */
 function readAuth() {
   try {
@@ -2450,6 +2783,8 @@ function clearAuth() {
   authToken = "";
   authName = "";
   authed = false;
+  ownerHint = false;
+  resetStaffUi();
   try {
     sessionStorage.removeItem(AUTH_KEY);
   } catch {}
@@ -2461,6 +2796,7 @@ function setAuthChrome() {
     out.hidden = !authed;
     out.title = authName ? "登出（" + authName + "）" : "登出";
   }
+  setStaffEntry();
 }
 function showLogin(msg = "") {
   authed = false;
@@ -2485,7 +2821,8 @@ function showLogin(msg = "") {
 async function checkStaff(token, { restored = false } = {}) {
   try {
     const r = await rawRpc("xinghong_staff_check", { p_token: token });
-    if (r?.ok) return { ok: true, name: r.name || "" };
+    // owner：只有 staff_check 回傳的姓名是處長才顯示「後台名單」入口（只是 UI，權限在 SQL）
+    if (r?.ok) return { ok: true, name: r.name || "", owner: r.name === STAFF_OWNER_NAME };
     return { ok: false, error: r?.error || "沒有面試後台權限" };
   } catch (err) {
     if (!isMissingFn(err)) throw err;
@@ -2533,7 +2870,8 @@ async function doLogin(form) {
       return;
     }
     authToken = data.token;
-    authName = check.name || data.user?.name || data.user?.username || "";
+    authName = check.name || data.user?.name || "";
+    ownerHint = !!check.owner;
     saveAuth();
     startApp();
   } catch (err) {
@@ -2574,6 +2912,7 @@ async function boot() {
       return showLogin("登入已失效或沒有權限，請重新登入。");
     }
     if (check.name) authName = check.name;
+    ownerHint = !!check.owner;
     saveAuth();
     startApp();
   } catch (err) {

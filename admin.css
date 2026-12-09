@@ -272,3 +272,13 @@ dialog.drawer #dialog-close{display:none}
 .login-card .login-hint{margin:0 0 16px;color:var(--ink-2);font-size:13.5px}
 .login-card input{width:100%}
 .login-card .login-msg{min-height:1.4em;margin:4px 0 12px;color:var(--bad);font-size:13px}
+
+/* 後台名單（處長專用；入口預設隱藏，.fr-i 的 display:grid 會蓋掉 hidden，所以要明寫） */
+.staff-entry[hidden],.fr-i.staff-entry[hidden],.f-pills a.staff-entry[hidden]{display:none!important}
+:root.auth-locked .staff-entry{display:none!important}
+#staff-page .staff-note{max-width:260px;overflow-wrap:anywhere;color:var(--ink-2)}
+.staff-search{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.staff-search input{flex:1;min-width:200px;max-width:360px}
+.staff-results .tbl td input{width:100%;min-width:140px}
+.staff-results .empty{padding:16px}
+@media (max-width:760px){.staff-search input{max-width:none}}
