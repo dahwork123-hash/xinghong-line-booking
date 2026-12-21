@@ -426,6 +426,7 @@ async function handleEvents(token, events) {
       schedule,
       applyCity,
       interviewCity,
+      candidateSource: candidate?.source || "",
       booking: current || null,
       humanMode: candidate?.line_mode === "human",
       profile: {

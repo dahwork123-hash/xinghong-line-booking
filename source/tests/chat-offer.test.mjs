@@ -11,6 +11,9 @@ import {
   buildLineReply,
   classifyLineText,
   classifyBindText,
+  extractCity,
+  looksLikePersonName,
+  parseCityAlias,
   DEFAULT_TAICHUNG_WEEK,
   TAICHUNG_OFFICE,
 } from "../src/chat-offer.js";
@@ -785,4 +788,190 @@ test("轉人工 notice tells staff who asked and what they said", () => {
   assert.match(text, /LINE名稱：小明/);
   assert.match(text, /訊息：請問面試要帶什麼嗎/);
   assert.match(composeHumanNotice({}, ""), /姓名：未填/);
+});
+
+// 模擬 line-webhook/index.ts：city 意圖先 rememberCity，再依 touch 動作更新候選人。
+function lineSession(candidate) {
+  const state = { applyCity: "", interviewCity: "", source: "其他", name: "", phone: "", namePicked: false, ...candidate };
+  const send = (text, opts = {}) => {
+    const intent = classifyLineText(text);
+    const applyingNantou = state.applyCity === "南投" && !state.interviewCity;
+    if (intent.kind === "city" && !(applyingNantou && (intent.value === "台中" || intent.value === "彰化"))) {
+      state.applyCity = intent.value;
+    }
+    const reply = buildLineReply({
+      text,
+      today: "2026-12-21",
+      nowHm: "09:00",
+      applyCity: state.applyCity,
+      interviewCity: state.interviewCity,
+      candidateSource: state.source,
+      profile: { name: state.name, phone: state.phone, namePicked: state.namePicked },
+      ...opts,
+    });
+    for (const action of reply.actions || []) {
+      if (action.type !== "touch") continue;
+      if (action.city) state.applyCity = action.city;
+      if (action.interviewCity !== undefined) state.interviewCity = action.interviewCity;
+      if (action.name) Object.assign(state, { name: action.name, namePicked: true });
+      if (action.phone) state.phone = action.phone;
+    }
+    return reply;
+  };
+  return { state, send };
+}
+
+const HSINCHU_OFFER = buildLineReply({
+  text: "新竹",
+  today: "2026-12-21",
+  nowHm: "09:00",
+  profile: { profileOk: true },
+}).text.replace("好的，已記下新竹。\n\n", "");
+
+test("Ada Chiu：預約面試 → 竹北 → 姓名 → 手機，吐新竹時段且不出現台中", () => {
+  // 第一次傳訊息時 LINE 自動建立候選人，資料庫把 apply_city 預設成「台中」。
+  const { state, send } = lineSession({ applyCity: "台中", source: "其他" });
+
+  const ask = send("預約面試");
+  assert.match(ask.text, /哪個縣市/);
+
+  const city = send("竹北");
+  assert.deepEqual(classifyLineText("竹北"), { kind: "city", value: "新竹" });
+  assert.match(city.text, /已記下新竹/);
+  assert.match(city.text, /真實姓名/);
+  assert.deepEqual(city.actions, [{ type: "touch", city: "新竹", interviewCity: "新竹", officeId: "" }]);
+  assert.equal(state.applyCity, "新竹");
+  assert.equal(state.interviewCity, "新竹");
+  assert.equal(state.namePicked, false, "竹北不可被當成姓名");
+  assert.equal(state.name, "", "竹北不可寫入姓名");
+  assert.doesNotMatch(city.text, /已記下姓名/);
+
+  const name = send("Ada Chiu");
+  assert.deepEqual(name.actions, [{ type: "touch", name: "Ada Chiu" }], "Ada Chiu 要存成姓名，不轉人工");
+  assert.equal(state.name, "Ada Chiu");
+  assert.equal(state.namePicked, true);
+  assert.match(name.text, /已記下姓名/);
+  assert.match(name.text, /手機號碼/);
+  assert.equal(state.interviewCity, "新竹");
+
+  const phone = send("0912345678");
+  assert.equal(state.phone, "0912345678");
+  assert.ok(phone.text.endsWith(HSINCHU_OFFER), phone.text);
+  assert.match(phone.text, /請問您哪個時段可以來面試呢/);
+  assert.match(phone.text, /禮拜二，下午2點/);
+  assert.match(phone.text, /禮拜四，下午2點/);
+  assert.doesNotMatch(phone.text, /台中|臺中|北屯|東區|文心路|台中路|禮拜一|上午11點/);
+});
+
+test("各縣市鄉鎮市區別名單獨回覆都辨識成縣市", () => {
+  const cases = {
+    竹北: "新竹", 竹北市: "新竹", 新竹竹北: "新竹", 新竹縣竹北市: "新竹", 湖口鄉: "新竹", 新竹市: "新竹", 新竹東區: "新竹",
+    中壢: "桃園", 中壢區: "桃園", 桃園市中壢區: "桃園", 青埔: "桃園", 南崁: "桃園",
+    北屯: "台中", 北屯區: "台中", 臺中: "台中", 臺中北屯: "台中", 台中市: "台中", 東區: "台中", 大安區: "台中",
+    員林: "彰化", 員林市: "彰化", 鹿港鎮: "彰化", 彰化縣: "彰化",
+    草屯: "南投", 草屯鎮: "南投", 埔里: "南投", 信義鄉: "南投",
+    民雄: "嘉義", 民雄鄉: "嘉義", 阿里山: "嘉義", 嘉義市: "嘉義",
+  };
+  for (const [text, city] of Object.entries(cases)) {
+    assert.deepEqual(classifyLineText(text), { kind: "city", value: city }, text);
+    assert.equal(parseCityAlias(text), city, text);
+    assert.equal(extractCity(text), city, text);
+    assert.equal(looksLikePersonName(text), false, text);
+  }
+});
+
+test("帶地點意圖的短句也能辨識縣市並直接記下", () => {
+  const cases = {
+    我在竹北: "新竹",
+    想在竹北面試: "新竹",
+    我想在中壢面試: "桃園",
+    想在中壢面試: "桃園",
+    中壢可以嗎: "桃園",
+    預約北屯: "台中",
+    我住員林: "彰化",
+    在草屯面試可以嗎: "南投",
+    我在臺中北屯: "台中",
+    我住中壢區附近想約面試: "桃園",
+  };
+  for (const [text, city] of Object.entries(cases)) {
+    assert.equal(extractCity(text), city, text);
+    assert.equal(looksLikePersonName(text), false, text);
+  }
+
+  const reply = buildLineReply({ text: "我在竹北", today: "2026-12-21", nowHm: "09:00" });
+  assert.match(reply.text, /已記下新竹/);
+  assert.deepEqual(reply.actions[0], { type: "touch", city: "新竹", interviewCity: "新竹", officeId: "" });
+
+  const question = buildLineReply({ text: "中壢可以嗎", today: "2026-12-21", nowHm: "09:00", profile: { profileOk: true } });
+  assert.equal(question.actions[0].city, "桃園");
+  assert.ok(!question.actions.some((a) => a.type === "human"), "中壢可以嗎 不是要轉人工的問題");
+
+  const nantou = buildLineReply({ text: "北屯", today: "2026-12-21", applyCity: "南投", profile: { profileOk: true } });
+  assert.deepEqual(nantou.actions[0], { type: "touch", interviewCity: "台中", officeId: "" });
+});
+
+test("姓名防呆：地名不是姓名，含地名字的真實姓名照常存下", () => {
+  const places = ["竹北", "竹北市", "中壢區", "台北", "臺北市", "高雄市", "新北", "台南", "屏東縣", "花蓮", "金門縣", "馬祖", "大安", "和平區"];
+  for (const place of places) assert.equal(looksLikePersonName(place), false, place);
+
+  for (const name of ["陳大安", "林和平", "王清水", "張大雅", "李竹山", "吳中埔", "趙永靖"]) {
+    assert.equal(looksLikePersonName(name), true, name);
+    assert.equal(classifyLineText(name).kind, "chat", name);
+    assert.equal(parseCityAlias(name), "", name);
+    assert.equal(extractCity(name), "", name);
+
+    const { state, send } = lineSession({ applyCity: "台中", interviewCity: "台中" });
+    const reply = send(name);
+    assert.equal(state.name, name);
+    assert.equal(state.applyCity, "台中");
+    assert.match(reply.text, /已記下姓名/);
+  }
+  assert.equal(extractCity("王清水可以嗎"), "");
+});
+
+test("LINE 自動建立候選人的預設台中不算數：填完姓名手機後先問縣市", () => {
+  const fresh = lineSession({ applyCity: "台中", interviewCity: "", source: "其他" });
+  assert.match(fresh.send("陳大安").text, /手機號碼/);
+  const phone = fresh.send("0912345678");
+  assert.match(phone.text, /哪個縣市/);
+  assert.doesNotMatch(phone.text, /請問您哪個時段/);
+  assert.doesNotMatch(phone.text, /禮拜一/);
+
+  const time = buildLineReply({
+    text: "禮拜二下午2點",
+    today: "2026-12-21",
+    nowHm: "09:00",
+    applyCity: "台中",
+    candidateSource: "其他",
+    profile: { profileOk: true },
+  });
+  assert.match(time.text, /哪個縣市/);
+  assert.ok(!time.actions.some((a) => a.type === "book"));
+
+  // 透過 LINE 選過台中，或 104 匯入／舊資料（無 source）的台中候選人，照常吐台中時段。
+  const kept = [
+    { applyCity: "台中", interviewCity: "台中", source: "其他" },
+    { applyCity: "台中", interviewCity: "", source: "104" },
+    { applyCity: "台中", interviewCity: "", source: "" },
+  ];
+  for (const candidate of kept) {
+    const s = lineSession(candidate);
+    s.send("陳大安");
+    const offer = s.send("0912345678");
+    assert.match(offer.text, /請問您哪個時段可以來面試呢/, JSON.stringify(candidate));
+    assert.match(offer.text, /禮拜一，上午11點、下午2點/, JSON.stringify(candidate));
+  }
+});
+
+test("問姓名時英文姓名照常存下；英文句子仍轉人工", () => {
+  const opts = { today: "2026-12-21", nowHm: "09:00", interviewCity: "新竹", applyCity: "新竹" };
+  const ada = buildLineReply({ text: " Ada  Chiu ", ...opts });
+  assert.deepEqual(ada.actions, [{ type: "touch", name: "Ada Chiu" }]);
+  assert.match(ada.text, /手機號碼/);
+
+  const sentence = buildLineReply({ text: "Hi, I want to book an interview", ...opts });
+  assert.equal(sentence.actions[0].type, "human");
+
+  const done = buildLineReply({ text: "Ada Chiu", ...opts, profile: { profileOk: true } });
+  assert.equal(done.actions[0].type, "human", "不是在問姓名時，英文訊息維持轉人工");
 });

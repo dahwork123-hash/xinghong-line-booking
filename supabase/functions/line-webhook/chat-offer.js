@@ -61,6 +61,80 @@ function cleanLineText(text) {
   return String(text || "").replace(/[\s\u200b\u200c\u200d\ufeff]/g, "");
 }
 
+// 6 縣市常見鄉鎮市區／地名 → 面試縣市。比對前會先把「臺」換成「台」。
+// 同名地區（例：新竹市東區、嘉義市西區）單獨回覆時歸台中；前面帶縣市（「新竹東區」）時以前綴縣市為準。
+export const CITY_ALIASES = {
+  新竹: ["竹北", "竹東", "新豐", "湖口", "寶山", "芎林", "新埔", "關西", "北埔", "峨眉", "橫山", "尖石", "五峰"],
+  桃園: ["中壢", "平鎮", "楊梅", "八德", "蘆竹", "龜山", "大園", "龍潭", "大溪", "觀音", "新屋", "復興", "青埔", "南崁", "內壢"],
+  台中: [
+    "北屯", "西屯", "南屯", "大里", "太平", "豐原", "潭子", "烏日", "沙鹿", "清水", "大甲", "霧峰", "大雅", "神岡", "后里",
+    "梧棲", "龍井", "大肚", "東勢", "新社", "石岡", "外埔", "大安", "和平", "東區", "西區", "北區", "南區", "中區",
+  ],
+  彰化: [
+    "員林", "鹿港", "和美", "溪湖", "田中", "北斗", "二林", "伸港", "花壇", "秀水", "大村", "社頭", "永靖", "埔心", "溪州",
+    "芳苑", "福興", "線西", "芬園", "埔鹽", "埤頭", "竹塘", "大城", "田尾",
+  ],
+  南投: ["草屯", "埔里", "竹山", "集集", "名間", "魚池", "水里", "中寮", "國姓", "鹿谷", "信義", "仁愛"],
+  嘉義: ["民雄", "朴子", "太保", "大林", "水上", "中埔", "新港", "布袋", "東石", "六腳", "義竹", "鹿草", "溪口", "梅山", "竹崎", "番路", "大埔", "阿里山"],
+};
+
+// 不在服務範圍、但也不可能是姓名的台灣縣市。
+export const OTHER_TAIWAN_CITIES = ["台北", "新北", "基隆", "宜蘭", "苗栗", "雲林", "台南", "高雄", "屏東", "花蓮", "台東", "澎湖", "金門", "馬祖"];
+
+const ALIAS_TO_CITY = new Map();
+for (const [city, aliases] of Object.entries(CITY_ALIASES)) {
+  for (const alias of aliases) if (!ALIAS_TO_CITY.has(alias)) ALIAS_TO_CITY.set(alias, city);
+}
+const ALIAS_PATTERN = [...ALIAS_TO_CITY.keys()].sort((a, b) => b.length - a.length).join("|");
+const CITY_PATTERN = CITIES.join("|");
+// 「新竹縣竹北市」「臺中北屯」「中壢區」「員林市」或單獨「台中市」
+const PLACE_PATTERN = `(?:(?:${CITY_PATTERN})(?:市|縣)?)?(?:${ALIAS_PATTERN})(?:市|縣|區|鄉|鎮)?|(?:${CITY_PATTERN})(?:市|縣)?`;
+const CITY_ONLY_RE = new RegExp(`^(${CITY_PATTERN})(?:市|縣)?$`);
+const CITY_ALIAS_RE = new RegExp(`^(?:(${CITY_PATTERN})(?:市|縣)?)?(${ALIAS_PATTERN})(?:市|縣|區|鄉|鎮)?$`);
+const OTHER_CITY_RE = new RegExp(`^(?:${OTHER_TAIWAN_CITIES.join("|")})(?:市|縣)?$`);
+// 整句只有「（我）（想）在／到／住／預約 + 地名 + （面試）（可以嗎）」才算地點意圖；
+// 必須整句吻合，所以「陳大安」「王清水可以嗎」這類姓名開頭的句子不會被當成地名。
+const CITY_INTENT_RE = new RegExp(
+  "^(?:我|本人)?(?:人)?(?:想|要|可以|希望|打算)?(?:在|到|去|住在|住|來自|約在|約|預約|選)?" +
+    `(${PLACE_PATTERN})` +
+    "(?:這邊|那邊|附近|地區|一帶)?(?:面試|的?分公司|的?辦公室)?(?:可以|可|方便|行|好)?(?:嗎|呢|喔|哦)?(?:謝謝)?$",
+);
+// 句中帶明確「區／鄉／鎮」後綴的地名（例：我住中壢區附近）
+const EMBEDDED_PLACE_RE = new RegExp(`(${ALIAS_PATTERN})(?:區|鄉|鎮)`, "g");
+
+function normalizePlaceText(text) {
+  return cleanLineText(text)
+    .replace(/臺/g, "台")
+    .replace(/[!！。.～~，,、?？]+$/, "");
+}
+
+/** 單獨回覆的縣市或鄉鎮市區 → 對應面試縣市；不是地名回 ""。 */
+export function parseCityAlias(text) {
+  const t = normalizePlaceText(text);
+  if (!t) return "";
+  const only = t.match(CITY_ONLY_RE);
+  if (only) return only[1];
+  const m = t.match(CITY_ALIAS_RE);
+  if (!m) return "";
+  return m[1] || ALIAS_TO_CITY.get(m[2]) || "";
+}
+
+/** 台灣縣市或 6 縣市鄉鎮市區名（不論是否在服務範圍）。 */
+export function isTaiwanPlaceName(text) {
+  const t = normalizePlaceText(text);
+  return Boolean(parseCityAlias(t) || OTHER_CITY_RE.test(t));
+}
+
+/** 單獨地名，或「我在竹北」「想在中壢面試」「中壢可以嗎」「預約北屯」這類整句地點意圖。 */
+export function parseCityIntent(text) {
+  const t = normalizePlaceText(text);
+  if (!t) return "";
+  const direct = parseCityAlias(t);
+  if (direct) return direct;
+  const m = t.match(CITY_INTENT_RE);
+  return m ? parseCityAlias(m[1]) : "";
+}
+
 export function parseJob(text) {
   const t = cleanLineText(text);
   if (JOBS.includes(t)) return t;
@@ -222,7 +296,8 @@ export function parseNantouInterview(text) {
   const t = cleanLineText(text);
   if (t === "台中" || t === "1" || t === "１") return "台中";
   if (t === "彰化" || t === "2" || t === "２") return "彰化";
-  return "";
+  const city = parseCityIntent(t);
+  return city === "台中" || city === "彰化" ? city : "";
 }
 
 export function looksLikeStaffQuestion(text) {
@@ -267,11 +342,20 @@ export function looksLikePersonName(text) {
   const t = String(text || "").replace(/\s+/g, "");
   if (t.length < 2 || t.length > 20) return false;
   if (CITIES.includes(t) || parseJob(t)) return false;
+  if (isTaiwanPlaceName(t) || parseCityIntent(t)) return false;
   if (/預約|面試|取消|聯絡|常見|綁定|工作內容|薪資|工時|禮拜|星期|[週周][一二三四五六日1-7]|上午|下午|晚上|可以|下個?[週周]/.test(t)) return false;
   if (YES_REPLY.test(t) || looksLikeCourtesy(t)) return false;
   if (normalizePhone(t)) return false;
   if (/[A-Za-z0-9]{8,}/.test(t)) return false;
   return true;
+}
+
+// 「Ada Chiu」這類 2～4 個英文單字的英文／拼音姓名；保留單字間的單一空白。
+const LATIN_NAME_RE = /^[A-Za-z][A-Za-z.'-]*(?: [A-Za-z][A-Za-z.'-]*){1,3}$/;
+
+export function latinPersonName(text) {
+  const t = String(text || "").trim().replace(/\s+/g, " ");
+  return LATIN_NAME_RE.test(t) && looksLikePersonName(t) ? t : "";
 }
 
 export function nextProfileGap(profile = {}) {
@@ -295,9 +379,12 @@ export function directorById(schedule, id) {
 }
 
 export function extractCity(text) {
-  const t = String(text || "").replace(/\s+/g, "");
-  const hits = CITIES.filter((city) => t.includes(city));
-  return hits.length === 1 ? hits[0] : "";
+  const intentCity = parseCityIntent(text);
+  if (intentCity) return intentCity;
+  const t = cleanLineText(text).replace(/臺/g, "台");
+  const hits = new Set(CITIES.filter((city) => t.includes(city)));
+  for (const m of t.matchAll(EMBEDDED_PLACE_RE)) hits.add(ALIAS_TO_CITY.get(m[1]));
+  return hits.size === 1 ? [...hits][0] : "";
 }
 
 export function hasBookableSlots(isoWeekdays) {
@@ -809,7 +896,8 @@ export function classifyLineText(text) {
   if (/^(聯絡同仁|轉人工)$/.test(t)) return { kind: "human" };
   if (/^(取消預約|不能來了)$/.test(t)) return { kind: "cancel" };
   if (JOBS.includes(t)) return { kind: "job", value: t };
-  if (CITIES.includes(t)) return { kind: "city", value: t };
+  const city = parseCityAlias(t);
+  if (city) return { kind: "city", value: city };
   if (/^0\d{8,12}$/.test(t)) return { kind: "phone", value: t };
   return { kind: "chat" };
 }
@@ -1248,15 +1336,22 @@ function replyFor({
   schedule = null,
   profile = null,
   pending = null,
+  candidateSource = "",
 } = {}) {
   if (!isActiveBooking(booking, today, nowHm)) booking = null;
 
   const intent = classifyLineText(text);
+  // 「我在竹北」「想在中壢面試」這類整句地點意圖，視同回覆縣市（帶時間的句子照舊走時段解析）。
+  const sentenceCity = intent.kind === "chat" && !looksLikeTimeAttempt(text) ? parseCityIntent(text) : "";
+  const cityIntent = intent.kind === "city" ? intent.value : sentenceCity;
   const args = { schedule, isoWeekdays, office, customOffer };
   const p = profile || {};
   const waitingNantou = applyCity === "南投" && !interviewCity;
-  const slotCity = interviewCity || (applyCity === "南投" ? "" : applyCity);
-  const knownCity = slotCity || (intent.kind === "city" && intent.value !== "南投" ? intent.value : extractCity(text) || "");
+  // LINE 自動建立的候選人（source='其他'）apply_city 可能是資料庫預設的「台中」，面試者沒點選過不算數。
+  const unconfirmedDefault = candidateSource === "其他" && !interviewCity && applyCity === "台中";
+  const confirmedApply = unconfirmedDefault ? "" : applyCity;
+  const slotCity = interviewCity || (confirmedApply === "南投" ? "" : confirmedApply);
+  const knownCity = slotCity || (cityIntent && cityIntent !== "南投" ? cityIntent : extractCity(text) || "");
   const ctx = contextForCity(knownCity || applyCity, args);
   const branches = knownCity ? officesForCity(knownCity, schedule) : [];
   const cityOffice = resolveOffice(knownCity || applyCity || "台中", schedule, "");
@@ -1317,7 +1412,9 @@ function replyFor({
   if (intent.kind === "faq-office") return { text: FAQ_TEXTS.office, actions: [] };
   if (intent.kind === "faq-nantou") return { text: FAQ_TEXTS.nantou, actions: [] };
   if (intent.kind === "human") return { text: composeContactStaff(), actions: [{ type: "notify_human" }] };
-  if (looksLikeForeignApplicant(text)) return { text: composeHuman(), actions: [{ type: "human" }] };
+  // 正在問姓名時，「Ada Chiu」這類英文姓名照常存下，不當成外籍人士轉人工。
+  const latinName = gap === "name" && intent.kind === "chat" ? latinPersonName(text) : "";
+  if (!latinName && looksLikeForeignApplicant(text)) return { text: composeHuman(), actions: [{ type: "human" }] };
   if (intent.kind === "cancel") {
     if (!booking) return { text: composeMine(null, cityOffice), actions: [] };
     return { text: "已幫您取消這次面試。若要再約，請回「預約面試」。", actions: [{ type: "cancel" }] };
@@ -1330,18 +1427,18 @@ function replyFor({
         { type: "touch", interviewCity: dest, officeId: "" },
       ]);
     }
-    if (intent.kind === "chat") return { text: composeAskNantouInterview(), actions: [] };
+    if (intent.kind === "chat" && !cityIntent) return { text: composeAskNantouInterview(), actions: [] };
   }
 
-  if (intent.kind === "city") {
-    if (intent.value === "南投") {
+  if (cityIntent) {
+    if (cityIntent === "南投") {
       return {
         text: composeAskNantouInterview(),
         actions: [{ type: "touch", city: "南投", interviewCity: "", officeId: "" }],
       };
     }
-    return afterCityPicked(intent.value, `好的，已記下${intent.value}。\n\n`, [
-      { type: "touch", city: intent.value, interviewCity: intent.value, officeId: "" },
+    return afterCityPicked(cityIntent, `好的，已記下${cityIntent}。\n\n`, [
+      { type: "touch", city: cityIntent, interviewCity: cityIntent, officeId: "" },
     ]);
   }
 
@@ -1361,7 +1458,7 @@ function replyFor({
   }
 
   if (gap === "name" && looksLikePersonName(text) && intent.kind === "chat") {
-    const name = String(text || "").replace(/\s+/g, "");
+    const name = latinName || String(text || "").replace(/\s+/g, "");
     return afterProfile(
       [{ type: "touch", name }],
       "好的，已記下姓名。\n\n",
