@@ -453,18 +453,34 @@ export function addMinutes(hhmm, minutes) {
   );
 }
 
-export function isClosedDate(scheduleOrDates, date) {
-  const list = Array.isArray(scheduleOrDates)
-    ? scheduleOrDates
-    : scheduleOrDates?.closedDates || [];
+// 暫停面試日期：schedule.closedDates = 全部縣市（颱風假／國定假，舊格式相容）；
+// schedule.closedDatesByCity = { 嘉義: ["2026-12-24"], ... } 只停該縣市。
+export function closedDatesForCity(schedule, city = "") {
+  if (Array.isArray(schedule)) return schedule;
+  const global = Array.isArray(schedule?.closedDates) ? schedule.closedDates : [];
+  const byCity =
+    schedule?.closedDatesByCity && typeof schedule.closedDatesByCity === "object" ? schedule.closedDatesByCity : {};
+  const raw = String(city || "").trim();
+  const normCity = raw.replace(/臺/g, "台");
+  // key 可能寫成「臺中」或「台中」，兩種都收。
+  const own = raw
+    ? Object.entries(byCity)
+        .filter(([key]) => key === raw || String(key).trim().replace(/臺/g, "台") === normCity)
+        .flatMap(([, dates]) => (Array.isArray(dates) ? dates : []))
+    : [];
+  return [...new Set([...global, ...own].map(String))].sort();
+}
+
+export function isClosedDate(scheduleOrDates, date, city = "") {
+  const list = Array.isArray(scheduleOrDates) ? scheduleOrDates : closedDatesForCity(scheduleOrDates, city);
   return Boolean(date) && list.map(String).includes(String(date));
 }
 
-export function isBookable(date, start, today, nowHm, closedDates) {
+export function isBookable(date, start, today, nowHm, closedDates, city = "") {
   if (!date || !start || !today) return false;
   if (date < today) return false;
   if (date > addDays(today, 13)) return false;
-  if (isClosedDate(closedDates, date)) return false;
+  if (isClosedDate(closedDates, date, city)) return false;
   if (date === today && nowHm && nowHm >= addMinutes(start, -60)) return false;
   return true;
 }
@@ -752,11 +768,11 @@ export function parseTimeReply(
     ? nextWeekDate(isoDay, today)
     : upcomingDate(isoDay, today, slot.start, nowHm, closedDates);
   if (!isBookable(date, slot.start, today, nowHm, closedDates) && /下個?(?:禮拜|星期|週|周)/.test(raw)) {
-    return { ok: false, reason: "CLOSED" };
+    return { ok: false, reason: "CLOSED", date };
   }
   if (!isBookable(date, slot.start, today, nowHm, closedDates)) {
     const next = upcomingDate(isoDay, today, slot.start, nowHm, closedDates);
-    if (!isBookable(next, slot.start, today, nowHm, closedDates)) return { ok: false, reason: "CLOSED" };
+    if (!isBookable(next, slot.start, today, nowHm, closedDates)) return { ok: false, reason: "CLOSED", date: next || date };
     return {
       ok: true,
       isoDay,
@@ -966,7 +982,7 @@ function menuCommand(text) {
 
 function bookableDays(schedule, city, today, nowHm) {
   const rule = ruleForCity(schedule, city);
-  const closed = schedule?.closedDates || [];
+  const closed = closedDatesForCity(schedule, city);
   const out = [];
   for (let i = 0; i <= 13 && out.length < 13; i++) {
     const date = addDays(today, i);
@@ -1170,8 +1186,9 @@ function replyForMenu({
     const date = command.startsWith("m:date:") ? command.slice("m:date:".length) : "";
     const pickedDay = days.find((item) => item.date === date);
     if (!pickedDay) {
+      const closedNote = city && date && isClosedDate(schedule, date, city) ? "這天因故暫停面試，請改選其他日期。\n" : "";
       return {
-        text: days.length ? "請點選面試日期。" : "請先點選縣市。",
+        text: days.length ? closedNote + "請點選面試日期。" : "請先點選縣市。",
         quickReplies: days.length ? dateButtons(days) : cityButtons(),
         actions: [{ type: "pending", picked: restart(days.length ? "date" : "city", { start: "", end: "", officeId: "" }) }],
       };
@@ -1472,10 +1489,15 @@ function replyFor({
     }
     return askGap("phone", "手機號碼格式請用 09 開頭的 10 碼。\n\n");
   }
-  const closedDates = schedule?.closedDates || [];
+  const closedDates = closedDatesForCity(schedule, ctx?.office?.city || knownCity);
   const picked =
     (knownCity && parseQuickReply(text, { today, nowHm, isoWeekdays: ctx.isoWeekdays, closedDates })) ||
     parseTimeReply(text, { today, nowHm, isoWeekdays: ctx.isoWeekdays, closedDates });
+  if (!picked.ok && picked.reason === "CLOSED" && knownCity && isClosedDate(closedDates, picked.date)) {
+    const why = "這天因故暫停面試，請改選其他日期。";
+    if (booking) return { text: why + "\n" + composeMine(booking, bookingOffice), actions: [] };
+    return { text: why + "\n\n" + (gap ? composeAskProfile(gap) : offerForContext(ctx)), actions: [] };
+  }
   if (picked.ok) {
     if (waitingNantou || !knownCity) return waitingNantou ? { text: composeAskNantouInterview(), actions: [] } : askCity();
     if (!isBookable(picked.date, picked.start, today, nowHm, closedDates)) {

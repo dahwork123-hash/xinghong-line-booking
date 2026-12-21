@@ -139,6 +139,7 @@ const defaults = () => {
     rules: structuredClone(seed.rules),
     assignments,
     closedDates: [],
+    closedDatesByCity: {},
     officeIndex: 0,
     slotHours: 2,
   };
@@ -149,12 +150,18 @@ let dirty = false;
 const DIRTY_KEY = KEY + ":dirty";
 try {
   const saved = JSON.parse(localStorage.getItem(KEY) || "null");
-  if (saved?.directors && saved?.rules) board = { ...defaults(), ...saved, closedDates: saved.closedDates || [] };
+  if (saved?.directors && saved?.rules)
+    board = {
+      ...defaults(),
+      ...saved,
+      closedDates: normalizeClosedDateList(saved.closedDates),
+      closedDatesByCity: normalizeClosedDatesByCity(saved.closedDatesByCity),
+    };
   dirty = localStorage.getItem(DIRTY_KEY) === "1";
 } catch {}
 ensureCities(board);
 ensureBindCodes(board);
-board.closedDates = Array.isArray(board.closedDates) ? board.closedDates.map(String) : [];
+normalizeClosedDates(board);
 
 let candidates = [];
 let bookings = [];
@@ -181,8 +188,88 @@ function ensureCities(next) {
   next.lineOffers = next.lineOffers || {};
   next.lineReminders = next.lineReminders || {};
   next.officeDetails = next.officeDetails || {};
-  next.closedDates = Array.isArray(next.closedDates) ? next.closedDates.map(String) : [];
+  normalizeClosedDates(next);
   return added;
+}
+
+/* ---------- 暫停面試日期 ----------
+ * closedDates：全部縣市停面（颱風假／國定假，沿用舊格式）
+ * closedDatesByCity：{ 嘉義: ["2026-12-24"] } 只停該縣市
+ * （這裡全用 function 宣告、不用頂層 const，因為開頁時 ensureCities 會在下方 const 初始化前就呼叫）
+ */
+function normCityName(city) {
+  return String(city || "").trim().replace(/臺/g, "台");
+}
+function normalizeClosedDateList(raw) {
+  const list = Array.isArray(raw) ? raw : [];
+  return [...new Set(list.map((d) => String(d || "").trim()).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)))].sort();
+}
+function normalizeClosedDatesByCity(raw) {
+  const out = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [key, dates] of Object.entries(raw)) {
+    const city = normCityName(key);
+    if (!CITIES.includes(city)) continue;
+    const list = normalizeClosedDateList([...(out[city] || []), ...(Array.isArray(dates) ? dates : [])]);
+    if (list.length) out[city] = list;
+  }
+  return out;
+}
+function normalizeClosedDates(next) {
+  next.closedDates = normalizeClosedDateList(next.closedDates);
+  next.closedDatesByCity = normalizeClosedDatesByCity(next.closedDatesByCity);
+  return next;
+}
+/** scope：「all」= 全部縣市；其他 = 縣市名稱。回傳是否有變動。 */
+function addClosedDate(next, ymd, scope) {
+  const date = String(ymd || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  normalizeClosedDates(next);
+  if (scope === "all") {
+    if (next.closedDates.includes(date)) return false;
+    next.closedDates = normalizeClosedDateList([...next.closedDates, date]);
+    return true;
+  }
+  const city = normCityName(scope);
+  if (!CITIES.includes(city)) return false;
+  const have = next.closedDatesByCity[city] || [];
+  if (have.includes(date)) return false;
+  next.closedDatesByCity[city] = normalizeClosedDateList([...have, date]);
+  return true;
+}
+function removeClosedDate(next, ymd, scope) {
+  const date = String(ymd || "").trim();
+  normalizeClosedDates(next);
+  if (scope === "all") {
+    const before = next.closedDates.length;
+    next.closedDates = next.closedDates.filter((d) => d !== date);
+    return next.closedDates.length !== before;
+  }
+  const city = normCityName(scope);
+  const have = next.closedDatesByCity[city] || [];
+  if (!have.includes(date)) return false;
+  const left = have.filter((d) => d !== date);
+  if (left.length) next.closedDatesByCity[city] = left;
+  else delete next.closedDatesByCity[city];
+  return true;
+}
+/** 依日期排序列出全部暫停日期；同一天「全部縣市」排最前，其餘照 CITIES 順序。 */
+function closedDateRows(next) {
+  const rows = (next.closedDates || []).map((date) => ({ date, scope: "all", label: "全部縣市" }));
+  for (const city of CITIES)
+    for (const date of next.closedDatesByCity?.[city] || []) rows.push({ date, scope: city, label: city });
+  const rank = (s) => (s === "all" ? -1 : CITIES.indexOf(s));
+  return rows.sort((a, b) => a.date.localeCompare(b.date) || rank(a.scope) - rank(b.scope));
+}
+function isDateClosedGlobal(ymd) {
+  return (board.closedDates || []).map(String).includes(String(ymd));
+}
+function isDateClosedCity(ymd, city = currentCity()) {
+  const key = normCityName(city);
+  return (board.closedDatesByCity?.[key] || []).map(String).includes(String(ymd));
+}
+function isDateClosed(ymd, city = currentCity()) {
+  return isDateClosedGlobal(ymd) || isDateClosedCity(ymd, city);
 }
 
 function newBindCode(used = new Set()) {
@@ -522,8 +609,12 @@ async function loadCloud() {
     const stale = seen !== scheduleEpoch || dirty;
     cloudReady = true;
     if (!stale && data?.schedule?.directors && data?.schedule?.rules) {
-      board = { ...defaults(), ...data.schedule, closedDates: data.schedule.closedDates || [] };
-      board.closedDates = Array.isArray(board.closedDates) ? board.closedDates.map(String) : [];
+      board = {
+        ...defaults(),
+        ...data.schedule,
+        closedDates: normalizeClosedDateList(data.schedule.closedDates),
+        closedDatesByCity: normalizeClosedDatesByCity(data.schedule.closedDatesByCity),
+      };
       rememberDirty(false);
       const addedCities = ensureCities(board);
       const addedCodes = ensureBindCodes(board);
@@ -532,7 +623,7 @@ async function loadCloud() {
     } else if (!stale) {
       ensureCities(board);
       ensureBindCodes(board);
-      board.closedDates = board.closedDates || [];
+      normalizeClosedDates(board);
       await persist(true);
     } else if (dirty) {
       persist(true).catch(() => {});
@@ -808,20 +899,23 @@ function resizeSlot(day, time, branchId = "") {
   });
 }
 
-function isDateClosed(ymd) {
-  return (board.closedDates || []).includes(String(ymd));
+function closedTag(ymd, city) {
+  if (isDateClosedGlobal(ymd)) return `<span class="day-closed-tag pill bad">全部縣市停面</span>`;
+  if (isDateClosedCity(ymd, city)) return `<span class="day-closed-tag pill warn">${esc(city)} 停面</span>`;
+  return "";
 }
 
 function renderSlotGrid(r) {
+  const city = OFFICES[r.officeId] || currentCity();
   const heads =
     `<div class="grid-corner"></div>` +
     [1, 2, 3, 4, 5, 6, 7]
       .map((d) => {
         const ymd = dateForDay(weekOffset, d);
-        const closed = isDateClosed(ymd);
+        const closed = isDateClosed(ymd, city);
         return `<div class="grid-head${closed ? " is-closed" : ""}">星期${DAY[d]}<small>${ymd.slice(5)}</small>${
           closed
-            ? `<button type="button" class="day-btn" data-act="open-day" data-id="${esc(ymd)}">恢復這天</button><span class="day-closed-tag">已停面</span>`
+            ? `<button type="button" class="day-btn" data-act="open-day" data-id="${esc(ymd)}">恢復這天</button>${closedTag(ymd, city)}`
             : `<button type="button" class="day-btn danger" data-act="close-day" data-id="${esc(ymd)}">取消這天</button>`
         }</div>`;
       })
@@ -830,7 +924,7 @@ function renderSlotGrid(r) {
     const cells = [1, 2, 3, 4, 5, 6, 7]
       .map((day) => {
         const ymd = dateForDay(weekOffset, day);
-        const closed = isDateClosed(ymd);
+        const closed = isDateClosed(ymd, city);
         const started = (r.isoWeekdays[day] || []).find((t) => parseRange(t).start === hour);
         if (started) {
           const span = slotSpan(started);
@@ -1159,10 +1253,12 @@ async function exportStats() {
 function renderSchedule(r) {
   const officeTabs = board.rules.map((rule, i) => `<button type="button" class="${i === board.officeIndex ? "on" : ""}" data-act="office" data-id="${i}">${esc(OFFICES[rule.officeId] || rule.officeId)}</button>`).join("");
   const today = taipeiToday();
+  const city = OFFICES[r.officeId] || currentCity();
   const cols = [1, 2, 3, 4, 5, 6, 7]
     .map((day) => {
       const ymd = dateForDay(weekOffset, day);
-      const closed = isDateClosed(ymd);
+      const closed = isDateClosed(ymd, city);
+      const closedAll = isDateClosedGlobal(ymd);
       const slots = daySlots(r, day);
       const cards = slots
         .map((slot) => {
@@ -1175,7 +1271,7 @@ function renderSchedule(r) {
           return `<div class="slot${full ? " full" : ""}${closed ? " off" : ""}" style="--c:${color(dir?.id || "x")}" data-act="open-slot" data-id="${ref}" role="button" tabindex="0"><div class="s-top"><b>${esc(dir?.name || "尚未指定")}</b><span class="s-n">${n}/${r.capacity}${full ? " 滿" : ""}</span></div><small>${esc([dir?.unit, rangeLabel(time)].filter(Boolean).join(" · "))}</small>${place?.label ? `<small>${esc(place.label)}</small>` : ""}<button type="button" class="s-edit" data-act="edit-slot" data-id="${ref}" title="改時間／處長／地點">${ico("pen", 13)}</button></div>`;
         })
         .join("");
-      return `<div class="day${ymd === today ? " today" : ""}${closed ? " closed" : ""}"><div class="d-head"><b>星期${DAY[day]}</b><small>${esc(ymd.slice(5).replace("-", "/"))}</small>${closed ? `<button type="button" class="d-link" data-act="open-day" data-id="${esc(ymd)}">已停面 · 恢復</button>` : `<button type="button" class="d-link" data-act="close-day" data-id="${esc(ymd)}">停面這天</button>`}</div>${cards}${closed ? '<div class="d-off">這天不開放面試</div>' : `<button type="button" class="add-slot" data-act="add-slot" data-id="${day}">${ico("plus", 14)} 加時段</button>`}</div>`;
+      return `<div class="day${ymd === today ? " today" : ""}${closed ? " closed" : ""}"><div class="d-head"><b>星期${DAY[day]}</b><small>${esc(ymd.slice(5).replace("-", "/"))}</small>${closed ? `${closedTag(ymd, city)}<button type="button" class="d-link" data-act="open-day" data-id="${esc(ymd)}">已停面 · 恢復</button>` : `<button type="button" class="d-link" data-act="close-day" data-id="${esc(ymd)}">停面這天</button>`}</div>${cards}${closed ? `<div class="d-off">${closedAll ? "全部縣市停面，這天不開放面試" : `${esc(city)}這天停面，其他縣市照常`}</div>` : `<button type="button" class="add-slot" data-act="add-slot" data-id="${day}">${ico("plus", 14)} 加時段</button>`}</div>`;
     })
     .join("");
   const dirs = group(r)
@@ -1186,7 +1282,27 @@ function renderSchedule(r) {
 <div class="card pad dir-bar"><div class="card-h"><h2>${esc(OFFICES[r.officeId] || "")}處長 <small class="muted">${group(r).length} 位</small></h2><button class="btn" data-act="add-dir">${ico("plus", 14)} 新增處長</button></div><div class="dir-row">${dirs || '<p class="hint-card">還沒有處長，請先新增。</p>'}</div><p class="muted sm">同一時段可以在不同地點各設一場。先點一位處長，再按「加時段」。</p></div>
 <div class="card pad"><div class="wk-bar"><div class="wk"><button class="btn" data-act="week" data-id="${weekOffset - 1}">‹ 上一週</button><b>${esc(weekLabel)}</b><button class="btn" data-act="week" data-id="${weekOffset + 1}">下一週 ›</button>${weekOffset ? `<button class="btn ghost" data-act="week" data-id="0">回到本週</button>` : ""}</div><label class="mini">每場上限<input class="input num" id="cap" type="number" min="1" max="99" value="${r.capacity}"> 人</label></div>
 <div class="days">${cols}</div>
-<div class="legend sm"><span><i style="background:var(--acc)"></i>可預約</span><span><i style="background:var(--warn)"></i>已額滿</span><span><i style="background:var(--bad)"></i>停面</span><span class="muted">卡片左邊色條 = 處長；右上 = 已約／上限。每週時段固定重複，個別日期用「停面這天」。</span></div></div></section>`;
+<div class="legend sm"><span><i style="background:var(--acc)"></i>可預約</span><span><i style="background:var(--warn)"></i>已額滿</span><span><i style="background:var(--bad)"></i>停面</span><span class="muted">卡片左邊色條 = 處長；右上 = 已約／上限。每週時段固定重複，個別日期用「停面這天」（只停${esc(city)}）。</span></div></div>
+${renderClosedDates(city)}</section>`;
+}
+
+/** 排班表下方「暫停面試日期」管理區：選日期＋範圍（全部縣市或單一縣市）。 */
+function renderClosedDates(city = currentCity()) {
+  const today = taipeiToday();
+  const scopes = [["all", "全部縣市（颱風假／國定假）"], ...CITIES.map((c) => [c, c])];
+  const options = scopes
+    .map(([val, label]) => `<option value="${esc(val)}"${val === city ? " selected" : ""}>${esc(label)}</option>`)
+    .join("");
+  const rows = closedDateRows(board)
+    .map(
+      (row) =>
+        `<li class="closed-row${row.date < today ? " past" : ""}"><b>${esc(fmtMD(row.date))}</b><small class="muted">${esc(row.date)}</small><span class="pill ${row.scope === "all" ? "bad" : "warn"}">${esc(row.label)}</span>${row.date < today ? '<small class="muted">已過</small>' : ""}<button type="button" class="btn ghost sm" data-act="remove-closed-date" data-id="${esc(row.date + "|" + row.scope)}">移除</button></li>`,
+    )
+    .join("");
+  return `<div class="card pad closed-card"><div class="card-h"><h2>暫停面試日期</h2></div>
+<div class="closed-form"><label class="mini">日期<input class="input" type="date" id="closed-date-input" min="${esc(today)}"></label><label class="mini">範圍<select class="input" id="closed-date-scope">${options}</select></label><button type="button" class="btn pri" data-act="add-closed-date">新增暫停</button></div>
+<p class="muted sm">「全部縣市」＝六個縣市這天都不能約（颱風假、國定假）；選單一縣市只停那個縣市，其他縣市照常可預約。</p>
+${rows ? `<ul class="closed-list">${rows}</ul>` : '<p class="muted sm">目前沒有暫停面試的日期。</p>'}</div>`;
 }
 
 /* ---------- ④ 面試者清單 ---------- */
@@ -1271,7 +1387,7 @@ function drawerOptions(city) {
         if (date < today) continue;
         const start = slot.start;
         if (date === today && start <= taipeiNowHm()) continue;
-        if (isDateClosed(date)) continue;
+        if (isDateClosed(date, city)) continue;
         const dir = board.directors.find((d) => d.id === slot.directorId) || group(r)[0];
         const n = slotBookingsCity(city, date, start).filter((b) => !dir?.id || !b.director_id || b.director_id === dir.id).length;
         const clash = dir
@@ -1548,7 +1664,13 @@ function openDayDetail(day) {
     })
     .join("");
   modal(
-    `<h2>${date}（星期${DAY[day]}）各處長預約</h2>${isDateClosed(date) ? `<p class="hint-card">這天已標成停面。</p>` : ""}${blocks || "<p>這天沒有排時段。</p>"}`,
+    `<h2>${date}（星期${DAY[day]}）各處長預約</h2>${
+      isDateClosedGlobal(date)
+        ? `<p class="hint-card">這天為全部縣市停面。</p>`
+        : isDateClosed(date, currentCity())
+          ? `<p class="hint-card">這天為${esc(currentCity())}停面。</p>`
+          : ""
+    }${blocks || "<p>這天沒有排時段。</p>"}`,
   );
 }
 
@@ -1704,16 +1826,18 @@ document.addEventListener("click", (e) => {
   if (a === "close-day") {
     const ymd = String(v || "");
     if (!ymd) return;
+    // 只停目前分頁的縣市，不寫進全域 closedDates（全部縣市停面請用下方「暫停面試日期」選「全部縣市」）。
+    const city = currentCity();
     const dayBookings = bookings.filter((b) => {
       if (b.interview_date !== ymd) return false;
       const c = candidates.find((x) => x.id === b.candidate_id);
-      return (c?.interview_city || c?.apply_city || "") === currentCity();
+      return (c?.interview_city || c?.apply_city || "") === city;
     });
     if (
       !confirm(
         dayBookings.length
-          ? `${ymd} 有 ${dayBookings.length} 場已預約，確定取消當天全部面試並標成停面（颱風假）？`
-          : `確定把 ${ymd} 標成停面（颱風假）？求職者將無法約這天。`,
+          ? `確定把 ${ymd} 標成「${city}」停面？其他縣市仍可預約。\n${city}這天有 ${dayBookings.length} 場已預約，會一併取消。`
+          : `確定把 ${ymd} 標成「${city}」停面？其他縣市仍可預約。`,
       )
     )
       return;
@@ -1721,20 +1845,65 @@ document.addEventListener("click", (e) => {
       for (const b of dayBookings) {
         await rpc("xinghong_cancel", { p_booking_id: b.id });
       }
-      board.closedDates = [...new Set([...(board.closedDates || []).map(String), ymd])];
+      addClosedDate(board, ymd, city);
       await rpc("xinghong_save_schedule", { p_value: board });
       dirty = false;
       localStorage.setItem(KEY, JSON.stringify(board));
       await loadCloud();
-      toast(`${ymd} 已停面${dayBookings.length ? `，並取消 ${dayBookings.length} 場預約` : ""}。`);
+      toast(`${city} ${ymd} 已停面${dayBookings.length ? `，並取消 ${dayBookings.length} 場預約` : ""}。其他縣市照常。`);
       render();
     });
     return;
   }
   if (a === "open-day") {
     const ymd = String(v || "");
-    board.closedDates = (board.closedDates || []).filter((d) => d !== ymd);
-    markDirty(`已恢復 ${ymd} 可預約`);
+    if (!ymd) return;
+    const city = currentCity();
+    if (isDateClosedGlobal(ymd)) {
+      if (!confirm(`${ymd} 目前是「全部縣市」停面，確定恢復全部縣市可預約？`)) return;
+      removeClosedDate(board, ymd, "all");
+      removeClosedDate(board, ymd, city);
+      markDirty(`已恢復全部縣市 ${ymd} 可預約`);
+      return;
+    }
+    removeClosedDate(board, ymd, city);
+    markDirty(`已恢復 ${city} ${ymd} 可預約`);
+    return;
+  }
+  if (a === "add-closed-date") {
+    const ymd = String($("#closed-date-input")?.value || "").trim();
+    const scope = String($("#closed-date-scope")?.value || currentCity());
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) {
+      toast("請先選要暫停面試的日期。");
+      return;
+    }
+    const label = scope === "all" ? "全部縣市" : scope;
+    if (scope === "all" ? isDateClosedGlobal(ymd) : isDateClosed(ymd, scope)) {
+      toast(`${ymd} 已經是${isDateClosedGlobal(ymd) ? "全部縣市" : label}停面。`);
+      return;
+    }
+    const booked = bookings.filter((b) => {
+      if (b.interview_date !== ymd) return false;
+      if (scope === "all") return true;
+      const c = candidates.find((x) => x.id === b.candidate_id);
+      return (c?.interview_city || c?.apply_city || "") === scope;
+    }).length;
+    const ask =
+      scope === "all"
+        ? `確定把 ${ymd} 標成「全部縣市」停面？六個縣市這天都不能預約。`
+        : `確定把 ${ymd} 標成「${scope}」停面？其他縣市仍可預約。`;
+    if (!confirm(ask + (booked ? `\n這天已有 ${booked} 場預約，不會自動取消，請另行聯絡。` : ""))) return;
+    if (!addClosedDate(board, ymd, scope)) return;
+    markDirty(`已新增 ${label} ${ymd} 暫停面試`);
+    return;
+  }
+  if (a === "remove-closed-date") {
+    const [ymd, scope] = String(v || "").split("|");
+    if (!ymd || !scope) return;
+    const label = scope === "all" ? "全部縣市" : scope;
+    if (scope === "all" && !confirm(`${ymd} 目前是「全部縣市」停面，確定恢復全部縣市可預約？`)) return;
+    if (!removeClosedDate(board, ymd, scope)) return;
+    markDirty(`已恢復 ${label} ${ymd} 可預約`);
     return;
   }
   if (a === "resolve-human") {
@@ -1849,7 +2018,8 @@ document.addEventListener("click", (e) => {
     const keepDirs = board.directors;
     const details = board.officeDetails;
     const human = board.humanNotifyId;
-    const closed = board.closedDates || [];
+    const closed = normalizeClosedDateList(board.closedDates);
+    const closedByCity = normalizeClosedDatesByCity(board.closedDatesByCity);
     const otherOffers = { ...(board.lineOffers || {}) };
     const reminds = { ...(board.lineReminders || {}) };
     const idx = board.officeIndex;
@@ -1858,6 +2028,7 @@ document.addEventListener("click", (e) => {
     board.officeDetails = details || {};
     board.humanNotifyId = human;
     board.closedDates = closed;
+    board.closedDatesByCity = closedByCity;
     board.officeIndex = idx;
     const taichung = board.rules.find((x) => x.officeId === "taichung" && x.pool === "general");
     if (taichung) taichung.isoWeekdays = structuredClone(DEFAULT_TAICHUNG_WEEK);
