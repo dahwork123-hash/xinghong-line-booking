@@ -204,6 +204,8 @@ dialog{border:1px solid var(--line-2);border-radius:26px;width:min(640px,94vw);p
 dialog::backdrop{background:rgba(0,0,0,.45);backdrop-filter:blur(4px)}
 dialog form{display:flex;flex-direction:column;gap:10px}
 dialog form label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--ink-2)}
+dialog form label.slot-start{font-size:15px;color:var(--ink);font-weight:700}
+dialog form label.slot-end{font-size:12px;color:var(--ink-3);font-weight:400}
 dialog form button.primary,dialog button.primary{background:var(--acc);color:#fff;border:0;border-radius:999px;padding:9px 16px;font:500 14px var(--font);cursor:pointer}
 dialog button:not(.btn):not(.primary){border:1px solid var(--line);background:var(--glass-3);color:var(--ink);border-radius:999px;padding:7px 14px;font:13.5px var(--font);cursor:pointer}
 dialog .danger{color:var(--bad)!important}

@@ -13,7 +13,7 @@ import {
   OFFICES as INTERVIEW_OFFICES,
   DEFAULT_CITY_RULES,
   DEFAULT_TAICHUNG_WEEK,
-} from "./source/src/chat-offer.js?v=cities20261230";
+} from "./source/src/chat-offer.js?v=start20261230";
 import {
   listDaySlots,
   upsertSlot,
@@ -87,8 +87,11 @@ const parseRange = (value) => {
 };
 const rangeLabel = (value) => {
   const p = parseRange(value);
-  return p.start ? p.start + "–" + p.end : "";
+  return p.start || "";
 };
+const startLabel = (start) => String(start || "").slice(0, 5);
+const displayChatText = (text) =>
+  String(text || "").replace(/\b(([01]\d|2[0-3]):[0-5]\d)\s*[–\-]\s*([01]\d|2[0-3]):[0-5]\d\b/g, "$1");
 const rangeToken = (start, end) => start + "-" + (end || addMinutes(start, 120));
 const slotKey = (o, p, d, t, b = "") => makeSlotKey(o, p, d, t, b);
 const color = (id) => {
@@ -482,13 +485,13 @@ function showNoticeOffer(rows) {
   const preview = composeInterviewNotice({
     date: sample.booking.interview_date,
     start: sample.booking.start_time,
-    end: sample.booking.end_time,
+    end: "",
     office,
     directorLabel: sample.booking.director_label || "",
   });
   noticeIds = people.filter((p) => p.candidate?.line_user_id).map((p) => p.booking.id);
   const list = people
-    .map((p) => `<li>${esc(p.candidate?.name || "面試者")} ${esc(p.booking.interview_date)} ${esc(p.booking.start_time)}–${esc(p.booking.end_time)}：${p.candidate?.line_user_id ? "可以發 LINE" : "沒有 LINE userId，這次不會發"}</li>`)
+    .map((p) => `<li>${esc(p.candidate?.name || "面試者")} ${esc(p.booking.interview_date)} ${esc(startLabel(p.booking.start_time))}：${p.candidate?.line_user_id ? "可以發 LINE" : "沒有 LINE userId，這次不會發"}</li>`)
     .join("");
   const dates = new Set(people.map((p) => p.booking.interview_date)).size;
   modal(
@@ -817,7 +820,7 @@ function assignDirectorToCell(day, hour, directorId, branchId = "") {
     branchId: placeId,
     directorId: dir.id,
   }));
-  markDirty(`${dir.name} 已排進星期${DAY[day]} ${hour}–${end}`);
+  markDirty(`${dir.name} 已排進星期${DAY[day]} ${hour}`);
 }
 
 function relocateSlot(fromDay, fromTime, toDay, toHour, branchId = "") {
@@ -869,7 +872,7 @@ function relocateSlot(fromDay, fromTime, toDay, toHour, branchId = "") {
     }));
   }
   const dir = board.directors.find((d) => d.id === dirId);
-  markDirty(`${dir?.name || "此時段"} 已改到星期${DAY[toDay]} ${toHour}–${end}`);
+  markDirty(`${dir?.name || "此時段"} 已改到星期${DAY[toDay]} ${toHour}`);
 }
 
 function resizeSlot(day, time, branchId = "") {
@@ -1229,7 +1232,7 @@ async function exportStats() {
   tot[7] = pct(tot[2], tot[1]);
   summary.push(tot);
   const detailHead = ["面試日期", "時間", "姓名", "LINE名稱", "電話", "職缺", "縣市", "地點", "處長", "狀態", "未到", "面試結果", "預約方式", "預約建立時間"];
-  const detail = rows.map((r) => [r.date, `${r.start || ""}–${r.end || ""}`, r.name, r.line_name, r.phone, r.job, r.city, statPlace(r), statDirector(r), statPassed(r) ? "已過面試時間" : "待面試", r.no_show_at ? "未到" : "", r.result || "", r.booked_via === "line" ? "LINE自動預約" : "同仁新增", r.booked_at ? new Date(r.booked_at).toLocaleString("zh-TW", { timeZone: "Asia/Taipei" }) : ""]);
+  const detail = rows.map((r) => [r.date, startLabel(r.start), r.name, r.line_name, r.phone, r.job, r.city, statPlace(r), statDirector(r), statPassed(r) ? "已過面試時間" : "待面試", r.no_show_at ? "未到" : "", r.result || "", r.booked_via === "line" ? "LINE自動預約" : "同仁新增", r.booked_at ? new Date(r.booked_at).toLocaleString("zh-TW", { timeZone: "Asia/Taipei" }) : ""]);
   const waitHead = ["加入日期", "姓名", "LINE名稱", "電話", "職缺", "縣市"];
   const wait = joined.filter((c) => !c.has_booking).map((c) => [c.joined_on, c.name, c.line_name, c.phone, c.job, c.city]);
   const dirMap = new Map();
@@ -1347,7 +1350,7 @@ function peopleRows() {
     })
     .map(({ c, s }) => {
       const b = s.b;
-      const when = b ? `${fmtMD(b.interview_date)}${b.start_time}–${b.end_time || ""}` : "尚未預約";
+      const when = b ? `${fmtMD(b.interview_date)}${startLabel(b.start_time)}` : "尚未預約";
       const meta = b ? [b.director_label, b.booked_via === "line" ? "LINE自動預約" : "同仁安排"].filter(Boolean).join(" · ") : c.created_at ? `加入 ${Math.max(0, Math.round((Date.now() - new Date(c.created_at).getTime()) / 86400000))} 天` : "";
       const human = c.human_requested_at || c.line_mode === "human" ? `<small class="t-warn">轉人工待處理${c.line_mode === "human" ? "（機器人已暫停）" : ""}</small>` : "";
       const can = s.key === "none" || s.key === "noshow";
@@ -1518,7 +1521,7 @@ function renderTemplates() {
     .map((id, i) => `<label class="fld">${esc(OFFICES[id])}<textarea class="input" data-remind-office="${esc(id)}" maxlength="4900" rows="4">${esc(tpls[i])}</textarea></label>`)
     .join("");
   const remindRows = (reminders || [])
-    .map((item) => `<li><b>${esc(item.line_name || item.name)}</b> ${esc(item.start_time)}–${esc(item.end_time)} <small>${esc(cityOf(candidates.find((c) => c.id === item.candidate_id)) || item.apply_city || "")}${item.reminder_sent_at ? " · 已提醒" : ""}</small></li>`)
+    .map((item) => `<li><b>${esc(item.line_name || item.name)}</b> ${esc(startLabel(item.start_time))} <small>${esc(cityOf(candidates.find((c) => c.id === item.candidate_id)) || item.apply_city || "")}${item.reminder_sent_at ? " · 已提醒" : ""}</small></li>`)
     .join("");
   return `<section id="tpl" class="sec"><div class="sec-head"><div><h1>訊息範本</h1><p>面試前一天，LINE 會自動發這段提醒給面試者。</p></div><div class="tools"><button class="btn pri" data-act="save">${dirty ? "儲存（有未存變更）" : "儲存"}</button></div></div>
 <div class="card pad"><div class="tpl-main"><div><h2>提醒訊息</h2><textarea class="input" id="remind-all" rows="7" maxlength="4900">${esc(common)}</textarea><div class="tokens"><span class="muted sm">插入：</span>${[["{{date}}", "日期"], ["{{time}}", "時間"], ["{{address}}", "地址"], ["{{arrival}}", "上樓說明"], ["{{weather}}", "天氣"]].map(([t, l]) => `<button type="button" class="chip" data-act="insert-token" data-id="${t}">${l}</button>`).join("")}</div></div><div><h2>面試者看到的樣子 <small class="muted">（台中範例）</small></h2><pre class="line-copy">${esc(preview)}</pre></div></div>${differ ? `<details class="fold-inline" data-k="remind-per-city" open><summary>各縣市目前文字不一樣（改上面會統一成同一段）</summary>${perCity}</details>` : ""}</div>
@@ -1569,7 +1572,7 @@ function renderDirectorPage(id) {
   const blocks = [...byDay]
     .map(([k, list]) => {
       const [date, start] = k.split("|");
-      return `<div class="card pad"><div class="card-h"><h2>${esc(fmtMD(date))} ${esc(start)}–${esc(list[0].end_time || "")}</h2><span class="pill ok">${list.length} 位</span></div><ul class="remind-list">${list.map((b) => { const c = candidates.find((x) => x.id === b.candidate_id); return `<li><b>${esc(c?.name || "面試者")}</b> <small>${esc(c?.phone || "")} · ${esc(c?.job || "")}</small></li>`; }).join("")}</ul></div>`;
+      return `<div class="card pad"><div class="card-h"><h2>${esc(fmtMD(date))} ${esc(startLabel(start))}</h2><span class="pill ok">${list.length} 位</span></div><ul class="remind-list">${list.map((b) => { const c = candidates.find((x) => x.id === b.candidate_id); return `<li><b>${esc(c?.name || "面試者")}</b> <small>${esc(c?.phone || "")} · ${esc(c?.job || "")}</small></li>`; }).join("")}</ul></div>`;
     })
     .join("");
   return `<section class="sec"><div class="sec-head"><div><h1>${esc(d.name)} 的面試場次</h1><p>${esc([OFFICES[d.officeId], d.unit].filter(Boolean).join(" · "))} · 唯讀頁面，未來 3 週</p></div></div>${blocks || '<p class="empty">目前沒有人預約你的場次。</p>'}</section>`;
@@ -1586,14 +1589,14 @@ function renderChat() {
   const items = chatThreads
     .map((t) => {
       const unread = Number(t.unread) || 0;
-      return `<button type="button" class="chat-item${t.line_user_id === chatUserId ? " on" : ""}" data-act="open-chat" data-id="${esc(t.line_user_id)}"><b><span>${esc(t.name || "LINE 好友")}</span>${unread ? `<span class="pill bad">${unread}</span>` : ""}</b><small>${esc(t.last_text || "尚無訊息")}</small><small>${t.line_mode === "human" ? "人工接手中" : "AI 回覆中"}${t.city ? " · " + esc(t.city) : ""}</small></button>`;
+      return `<button type="button" class="chat-item${t.line_user_id === chatUserId ? " on" : ""}" data-act="open-chat" data-id="${esc(t.line_user_id)}"><b><span>${esc(t.name || "LINE 好友")}</span>${unread ? `<span class="pill bad">${unread}</span>` : ""}</b><small>${esc(displayChatText(t.last_text || "尚無訊息"))}</small><small>${t.line_mode === "human" ? "人工接手中" : "AI 回覆中"}${t.city ? " · " + esc(t.city) : ""}</small></button>`;
     })
     .join("");
   const log = chatMessages
     .map((m) => {
       const who = m.role === "candidate" ? "面試者" : m.role === "staff" ? m.sender || "同仁" : m.role === "ai" ? "AI" : "";
       const media = m.storage_path ? `<img data-chat-media="${esc(m.storage_path)}" alt="${esc(m.filename || "附件")}">` : "";
-      return `<div class="chat-msg ${esc(m.role)}">${who ? `<small>${esc(who)}</small>` : ""}<div>${esc(m.body || "")}</div>${media}</div>`;
+      return `<div class="chat-msg ${esc(m.role)}">${who ? `<small>${esc(who)}</small>` : ""}<div>${esc(displayChatText(m.body || ""))}</div>${media}</div>`;
     })
     .join("");
   const head = current
@@ -1755,7 +1758,7 @@ function slotForm(day, time, branchId = "") {
     ? `<label>面試地點<select name="branchId">${places.map((o) => `<option value="${esc(o.id)}" ${o.id === selectedPlace ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select></label>`
     : "";
   modal(
-    `<h2>${time ? "調整這個時段" : "新增面試時間"}</h2><form id="slot-form" data-day="${day}" data-time="${esc(time || "")}" data-branch="${esc(branchId || "")}"><label>開始時間<input name="start" type="time" value="${esc(range.start)}" required></label><label>結束時間<input name="end" type="time" value="${esc(range.end)}" required></label>${placeBox}<label>這場由誰面試<select name="directorId">${group(r).map((d) => `<option value="${esc(d.id)}" ${d.id === current ? "selected" : ""}>${esc([d.unit, d.name, directorBranch(d)?.label].filter(Boolean).join(" "))}</option>`).join("")}</select></label>${time ? `<button type="button" class="danger" data-act="remove-slot" data-id="${esc(slotRef(day, time, branchId))}">刪掉這個時段</button>` : ""}<button class="primary" type="submit">${time ? "儲存時段" : "加入時間表"}</button></form>`,
+    `<h2>${time ? "調整這個時段" : "新增面試時間"}</h2><form id="slot-form" data-day="${day}" data-time="${esc(time || "")}" data-branch="${esc(branchId || "")}"><label class="slot-start">開始時間<input name="start" type="time" value="${esc(range.start)}" required></label><label class="slot-end">結束時間（名額與時段長度仍會用到）<input name="end" type="time" value="${esc(range.end)}" required></label>${placeBox}<label>這場由誰面試<select name="directorId">${group(r).map((d) => `<option value="${esc(d.id)}" ${d.id === current ? "selected" : ""}>${esc([d.unit, d.name, directorBranch(d)?.label].filter(Boolean).join(" "))}</option>`).join("")}</select></label>${time ? `<button type="button" class="danger" data-act="remove-slot" data-id="${esc(slotRef(day, time, branchId))}">刪掉這個時段</button>` : ""}<button class="primary" type="submit">${time ? "儲存時段" : "加入時間表"}</button></form>`,
   );
 }
 
@@ -1779,7 +1782,7 @@ function openDayDetail(day) {
       const people = seated
         .map((b) => {
           const c = candidates.find((x) => x.id === b.candidate_id);
-          return `<li><strong>${esc(c?.name || "面試者")}</strong> ${esc(c?.phone || "未填電話")}<small>${esc(c?.job || "")}${c?.line_name ? " · LINE " + esc(c.line_name) : ""}${b.booked_via === "line" ? " · LINE自動預約" : ""} · ${esc(b.start_time)}–${esc(b.end_time || "")}</small> <button type="button" class="danger" data-act="cancel-booking" data-id="${esc(b.id)}">取消</button></li>`;
+          return `<li><strong>${esc(c?.name || "面試者")}</strong> ${esc(c?.phone || "未填電話")}<small>${esc(c?.job || "")}${c?.line_name ? " · LINE " + esc(c.line_name) : ""}${b.booked_via === "line" ? " · LINE自動預約" : ""} · ${esc(startLabel(b.start_time))}</small> <button type="button" class="danger" data-act="cancel-booking" data-id="${esc(b.id)}">取消</button></li>`;
         })
         .join("");
       const who = [dir?.unit, dir?.name].filter(Boolean).join(" ") || "尚未指定處長";
