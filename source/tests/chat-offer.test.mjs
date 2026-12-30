@@ -548,7 +548,7 @@ test("the slot's director decides which Taichung office the applicant goes to", 
     applyCity: "台中",
     interviewCity: "台中",
     schedule,
-    profile: { profileOk: true, officeId: "taichung" },
+    profile: { profileOk: true },
     booking: { interview_date: "2026-09-15", start_time: "11:00", director_id: "d-tz" },
   });
   assert.match(mine.text, /台中路77號/);
@@ -588,7 +588,7 @@ test("tap menu walks through city, date, time, place, then confirm", () => {
   const cities = buildLineReply({ text: "m:reserve", today, nowHm: "09:00", profile, schedule });
   assert.deepEqual(
     cities.quickReplies.map((item) => item.label),
-    ["台中", "彰化", "南投", "桃園", "新竹", "嘉義"],
+    ["台中", "彰化", "南投", "桃園", "新竹", "嘉義", "雙北", "基隆", "宜蘭", "台南", "高雄"],
   );
 
   const nantou = buildLineReply({
@@ -871,6 +871,11 @@ test("各縣市鄉鎮市區別名單獨回覆都辨識成縣市", () => {
     員林: "彰化", 員林市: "彰化", 鹿港鎮: "彰化", 彰化縣: "彰化",
     草屯: "南投", 草屯鎮: "南投", 埔里: "南投", 信義鄉: "南投",
     民雄: "嘉義", 民雄鄉: "嘉義", 阿里山: "嘉義", 嘉義市: "嘉義",
+    雙北: "雙北", 台北: "雙北", 臺北: "雙北", 台北市: "雙北", 新北: "雙北", 新北市: "雙北", 板橋: "雙北", 板橋區: "雙北",
+    基隆: "基隆", 基隆市: "基隆", 七堵: "基隆",
+    宜蘭: "宜蘭", 宜蘭縣: "宜蘭", 羅東: "宜蘭",
+    台南: "台南", 臺南: "台南", 台南市: "台南", 永康: "台南",
+    高雄: "高雄", 高雄市: "高雄", 鳳山: "高雄",
   };
   for (const [text, city] of Object.entries(cases)) {
     assert.deepEqual(classifyLineText(text), { kind: "city", value: city }, text);
@@ -974,4 +979,41 @@ test("問姓名時英文姓名照常存下；英文句子仍轉人工", () => {
 
   const done = buildLineReply({ text: "Ada Chiu", ...opts, profile: { profileOk: true } });
   assert.equal(done.actions[0].type, "human", "不是在問姓名時，英文訊息維持轉人工");
+});
+
+test("新增面試區域預設沒有每週時段，容量與其他縣市相同", async () => {
+  const { DEFAULT_CITY_RULES, CITY_TO_OFFICE, OFFICES, officeForCity } = await import("../src/chat-offer.js");
+  for (const [city, officeId] of [
+    ["雙北", "shuangbei"],
+    ["基隆", "keelung"],
+    ["宜蘭", "yilan"],
+    ["台南", "tainan"],
+    ["高雄", "kaohsiung"],
+  ]) {
+    const rule = DEFAULT_CITY_RULES.find((item) => item.officeId === officeId);
+    assert.ok(rule, officeId);
+    assert.equal(rule.capacity, 5);
+    assert.deepEqual(rule.isoWeekdays, {});
+    assert.equal(CITY_TO_OFFICE[city], officeId);
+    assert.equal(OFFICES[officeId].city, city);
+    assert.match(OFFICES[officeId].address, /請依招募同仁通知/);
+    assert.equal(officeForCity(city).id, officeId);
+  }
+  assert.equal(officeForCity("台北").id, "shuangbei");
+  assert.equal(officeForCity("新北").id, "shuangbei");
+  assert.equal(officeForCity("台中").id, "taichung");
+  assert.equal(parseCityAlias("大安區"), "台中");
+  assert.equal(parseCityAlias("信義鄉"), "南投");
+});
+
+test("新區域尚無時段時，按鈕流程提示改選其他縣市", () => {
+  const reply = buildLineReply({
+    text: "m:city:高雄",
+    today: "2026-12-21",
+    nowHm: "09:00",
+    profile: { name: "王小明", namePicked: true, phone: "0912345678", job: "社宅顧問", jobPicked: true },
+    pending: { menu: "book", step: "city", name: "王小明", phone: "0912345678" },
+    schedule: { rules: [], directors: [], assignments: {} },
+  });
+  assert.match(reply.text, /目前高雄沒有可預約的日期/);
 });
