@@ -4,6 +4,7 @@ import {
   inboundLog,
   instantReplyKind,
   instantReplyMessage,
+  instantReplyMessages,
   shouldForwardToAi,
   shouldHandleEvent,
 } from "./logic.mjs";
@@ -107,7 +108,7 @@ async function replyLine(token: string, replyToken: string, message: unknown) {
   const res = await fetch("https://api.line.me/v2/bot/message/reply", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
-    body: JSON.stringify({ replyToken, messages: [message] }),
+    body: JSON.stringify({ replyToken, messages: Array.isArray(message) ? message : [message] }),
   });
   return res.ok;
 }
@@ -117,7 +118,7 @@ async function pushLine(token: string, userId: string, message: unknown) {
   const res = await fetch("https://api.line.me/v2/bot/message/push", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
-    body: JSON.stringify({ to: userId, messages: [message] }),
+    body: JSON.stringify({ to: userId, messages: Array.isArray(message) ? message : [message] }),
   });
   return res.ok;
 }
@@ -413,9 +414,10 @@ async function handlePayload(raw: string) {
     }
 
     if (reply) {
-      const sent = await sendLine(lineToken, userId, event.replyToken || "", reply);
+      const welcomeReplies = kind === "welcome" ? instantReplyMessages(kind) : null;
+      const sent = await sendLine(lineToken, userId, event.replyToken || "", welcomeReplies || reply);
       if (sent) {
-        await logAi(sb, userId, reply.text);
+        for (const sentMessage of welcomeReplies || [reply]) await logAi(sb, userId, sentMessage.text);
         const name = await lineProfile(lineToken, userId);
         if (name) {
           await sb.from("xinghong_chat_threads").update({ display_name: name }).eq("line_user_id", userId);

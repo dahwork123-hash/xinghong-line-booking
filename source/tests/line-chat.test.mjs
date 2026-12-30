@@ -7,6 +7,7 @@ import {
   inboundLog,
   instantReplyKind,
   instantReplyMessage,
+  instantReplyMessages,
   messageKind,
   messagePreview,
   replyTokenFresh,
@@ -46,14 +47,22 @@ test("加入好友與歡迎按鈕立刻回覆固定歡迎詞", () => {
   const reply = instantReplyMessage("welcome");
   assert.equal(reply.text, WELCOME_TEXT);
   assert.match(reply.text, /您好，歡迎加入星鴻社會住宅徵才專區😊\n\n我是星小鴻/);
+  assert.equal(reply.quickReply, undefined);
+  const messages = instantReplyMessages("welcome");
+  assert.equal(messages.length, 2);
+  assert.equal(messages[0].text, WELCOME_TEXT);
+  assert.equal(messages[0].quickReply, undefined);
+  assert.equal(messages[1].text, "👇 請直接點選下方按鈕");
   assert.deepEqual(
-    reply.quickReply.items.map((item) => [item.action.label, item.action.data, item.action.displayText]),
+    messages[1].quickReply.items.map((item) => [item.action.label, item.action.data, item.action.displayText]),
     [
       ["預約面試", "m:menu", "預約面試"],
       ["我的面試", "m:mine", "我的面試"],
       ["人工服務", "m:human", "人工服務"],
     ],
   );
+  assert.deepEqual(instantReplyMessages("menu"), [instantReplyMessage("menu")]);
+  assert.deepEqual(instantReplyMessages(""), []);
 });
 
 test("預約選單只接受指定文字與 m:menu", () => {
