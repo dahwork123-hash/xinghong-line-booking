@@ -89,9 +89,6 @@ export function instantReplyMessage(kind) {
     return {
       type: "text",
       text: WELCOME_TEXT,
-      quickReply: {
-        items: [postbackButton("預約面試", "m:menu"), postbackButton("我的面試", "m:mine"), postbackButton("人工服務", "m:human")],
-      },
     };
   }
   if (kind === "menu") {
@@ -104,6 +101,24 @@ export function instantReplyMessage(kind) {
     };
   }
   return null;
+}
+
+export function instantReplyMessages(kind) {
+  const reply = instantReplyMessage(kind);
+  if (!reply) return [];
+  if (kind === "welcome") {
+    return [
+      reply,
+      {
+        type: "text",
+        text: "👇 請直接點選下方按鈕",
+        quickReply: {
+          items: [postbackButton("預約面試", "m:menu"), postbackButton("我的面試", "m:mine"), postbackButton("人工服務", "m:human")],
+        },
+      },
+    ];
+  }
+  return [reply];
 }
 
 export function inboundLog(event) {
