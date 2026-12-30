@@ -8,3 +8,9 @@ verify_jwt = false
 
 [functions.line-notify]
 verify_jwt = false
+
+[functions.line-inbox]
+verify_jwt = false
+
+[functions.line-chat]
+verify_jwt = false

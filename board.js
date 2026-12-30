@@ -1092,10 +1092,10 @@ function renderHumanQueue() {
       const w = waitedLabel(c.human_requested_at);
       const kind = c.human_kind === "contact" ? "按了聯絡同仁／人工服務" : "問了機器人答不了的問題";
       const msg = c.human_message && !["聯絡同仁", "轉人工", "人工服務"].includes(c.human_message) ? `<small class="quote">「${esc(c.human_message)}」</small>` : "";
-      return `<tr class="${w.late ? "late" : ""}"><td><b>${esc(when(c.human_requested_at))}</b><span class="pill ${w.late ? "bad" : "warn"}">${esc(w.text)}</span></td><td><b class="nm">${esc(c.name || "未填")}</b>${statAlias(c)}<small>${esc(c.phone || "未填電話")}</small></td><td><span class="pill">${esc(cityOf(c) || "—")}</span></td><td>${esc(kind)}${msg}</td><td>${paused ? '<span class="pill bad">機器人已暫停</span>' : '<span class="pill ok">機器人照常回覆</span>'}</td><td class="acts"><a class="btn" href="https://chat.line.biz/" target="_blank" rel="noopener">開聊天室</a>${paused && c.line_user_id ? `<button class="btn" data-act="resume-auto" data-id="${esc(c.line_user_id)}">恢復自動</button>` : ""}<button class="btn pri" data-act="resolve-human" data-id="${esc(c.id)}">已處理</button></td></tr>`;
+      return `<tr class="${w.late ? "late" : ""}"><td><b>${esc(when(c.human_requested_at))}</b><span class="pill ${w.late ? "bad" : "warn"}">${esc(w.text)}</span></td><td><b class="nm">${esc(c.name || "未填")}</b>${statAlias(c)}<small>${esc(c.phone || "未填電話")}</small></td><td><span class="pill">${esc(cityOf(c) || "—")}</span></td><td>${esc(kind)}${msg}</td><td>${paused ? '<span class="pill bad">機器人已暫停</span>' : '<span class="pill ok">機器人照常回覆</span>'}</td><td class="acts">${c.line_user_id ? `<button class="btn" data-act="open-chat" data-id="${esc(c.line_user_id)}">開聊天室</button>` : ""}<a class="btn ghost" href="https://chat.line.biz/" target="_blank" rel="noopener">LINE 後台</a>${c.line_user_id && !paused ? `<button class="btn" data-act="chat-takeover" data-id="${esc(c.line_user_id)}">接手</button>` : ""}${paused && c.line_user_id ? `<button class="btn" data-act="chat-release" data-id="${esc(c.line_user_id)}">交回</button>` : ""}<button class="btn pri" data-act="resolve-human" data-id="${esc(c.id)}">已處理</button></td></tr>`;
     })
     .join("");
-  return `<section id="queue" class="card q-card"><div class="q-head"><span class="q-num">${list.length}</span><div><h2>轉人工待處理</h2><small>${list.length} 位面試者等同仁回覆${late ? ` · <b class="t-bad">${late} 位已超過 2 小時</b>` : ""}</small></div><div class="q-tools"><button class="btn ghost" data-act="soon-reping">超過 2 小時再推播提醒 <span class="pill warn">${SOON}</span></button><a class="btn ghost" href="#settings">設定通知誰</a></div></div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>時間</th><th>面試者</th><th>縣市</th><th>原因</th><th>機器人</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><p class="foot-note">到星小鴻官方帳號回覆面試者，回完按「已處理」就會移除，機器人也恢復自動回覆。超過 2 小時會標紅。</p></section>`;
+  return `<section id="queue" class="card q-card"><div class="q-head"><span class="q-num">${list.length}</span><div><h2>轉人工待處理</h2><small>${list.length} 位面試者等同仁回覆${late ? ` · <b class="t-bad">${late} 位已超過 2 小時</b>` : ""}</small></div><div class="q-tools"><button class="btn ghost" data-act="soon-reping">超過 2 小時再推播提醒 <span class="pill warn">${SOON}</span></button><a class="btn ghost" href="#settings">設定通知誰</a></div></div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>時間</th><th>面試者</th><th>縣市</th><th>原因</th><th>機器人</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><p class="foot-note">按「開聊天室」可在後台看對話並回覆。接手後 AI 停止自動回覆；交回或已處理後恢復。超過 2 小時會標紅。</p></section>`;
 }
 
 /* ---------- ② 各縣市面試儀表板 ---------- */
@@ -1575,12 +1575,123 @@ function renderDirectorPage(id) {
   return `<section class="sec"><div class="sec-head"><div><h1>${esc(d.name)} 的面試場次</h1><p>${esc([OFFICES[d.officeId], d.unit].filter(Boolean).join(" · "))} · 唯讀頁面，未來 3 週</p></div></div>${blocks || '<p class="empty">目前沒有人預約你的場次。</p>'}</section>`;
 }
 
+let chatThreads = [];
+let chatUserId = "";
+let chatMessages = [];
+let chatPoll = 0;
+let chatBusy = false;
+
+function renderChat() {
+  const current = chatThreads.find((t) => t.line_user_id === chatUserId) || null;
+  const items = chatThreads
+    .map((t) => {
+      const unread = Number(t.unread) || 0;
+      return `<button type="button" class="chat-item${t.line_user_id === chatUserId ? " on" : ""}" data-act="open-chat" data-id="${esc(t.line_user_id)}"><b><span>${esc(t.name || "LINE 好友")}</span>${unread ? `<span class="pill bad">${unread}</span>` : ""}</b><small>${esc(t.last_text || "尚無訊息")}</small><small>${t.line_mode === "human" ? "人工接手中" : "AI 回覆中"}${t.city ? " · " + esc(t.city) : ""}</small></button>`;
+    })
+    .join("");
+  const log = chatMessages
+    .map((m) => {
+      const who = m.role === "candidate" ? "面試者" : m.role === "staff" ? m.sender || "同仁" : m.role === "ai" ? "AI" : "";
+      const media = m.storage_path ? `<img data-chat-media="${esc(m.storage_path)}" alt="${esc(m.filename || "附件")}">` : "";
+      return `<div class="chat-msg ${esc(m.role)}">${who ? `<small>${esc(who)}</small>` : ""}<div>${esc(m.body || "")}</div>${media}</div>`;
+    })
+    .join("");
+  const head = current
+    ? `<div class="chat-head"><div><b>${esc(current.name || "LINE 好友")}</b><small>${esc([current.phone, current.city, current.line_mode === "human" ? "人工接手中" : "AI 回覆中"].filter(Boolean).join(" · "))}</small></div><div>${current.line_mode === "human" ? `<button type="button" class="btn" data-act="chat-release" data-id="${esc(current.line_user_id)}">交回</button>` : `<button type="button" class="btn pri" data-act="chat-takeover" data-id="${esc(current.line_user_id)}">接手</button>`}</div></div>`
+    : `<div class="chat-head"><div><b>聊天室</b><small>選一位面試者查看與星小鴻的對話。</small></div></div>`;
+  return `<section id="chat" class="sec"><div class="sec-head"><div><h1>聊天室</h1><p>這裡看得到面試者傳給星小鴻的訊息。回覆會直接送到對方的 LINE。接手後 AI 不再收到新訊息；同仁 30 分鐘沒有回覆會自動交回。</p></div></div>
+<div class="chat-layout"><div class="chat-list">${items || '<p class="muted" style="padding:14px">還沒有對話。LINE webhook 改到聊天室之後，新訊息會出現在這裡。</p>'}</div><div class="chat-pane">${head}<div class="chat-log" id="chat-log">${current ? log || '<p class="muted">這位還沒有訊息。</p>' : '<p class="muted">請先從左邊選一位面試者。</p>'}</div>${current ? `<form class="chat-compose" id="chat-form"><textarea class="input" id="chat-text" maxlength="4900" placeholder="輸入要回覆的內容"></textarea><button class="btn pri" type="submit">送出</button></form>` : ""}</div></div></section>`;
+}
+
+async function loadChatList() {
+  if (!authToken) return;
+  const data = await rpc("xinghong_chat_list", {});
+  if (data?.ok === false) throw new Error(data.error || "讀不到聊天室");
+  chatThreads = data?.threads || [];
+}
+
+async function loadChatThread(userId) {
+  if (!userId) {
+    chatMessages = [];
+    return;
+  }
+  const data = await rpc("xinghong_chat_thread", { p_line_user_id: userId });
+  if (data?.ok === false) throw new Error(data.error || "讀不到對話");
+  chatMessages = data?.messages || [];
+  await rpc("xinghong_chat_mark_read", { p_line_user_id: userId });
+  const row = chatThreads.find((t) => t.line_user_id === userId);
+  if (row) row.unread = 0;
+}
+
+async function refreshChat(quiet) {
+  if (!authed || chatBusy) return;
+  chatBusy = true;
+  const draft = $("#chat-text")?.value || "";
+  const stick = $("#chat-log") ? $("#chat-log").scrollHeight - $("#chat-log").scrollTop - $("#chat-log").clientHeight < 40 : true;
+  try {
+    await loadChatList();
+    if (chatUserId) await loadChatThread(chatUserId);
+    if ($("#chat")) {
+      const box = $("#chat");
+      box.outerHTML = renderChat();
+      const input = $("#chat-text");
+      if (input && draft) input.value = draft;
+      const log = $("#chat-log");
+      if (log && stick) log.scrollTop = log.scrollHeight;
+      paintChatMedia();
+      renderChrome();
+    }
+  } catch (err) {
+    if (!quiet) toast("聊天室讀取失敗：" + rpcError(err));
+  } finally {
+    chatBusy = false;
+  }
+}
+
+function startChatPoll() {
+  if (chatPoll) return;
+  chatPoll = setInterval(() => refreshChat(true), 4000);
+}
+
+async function paintChatMedia() {
+  const nodes = [...document.querySelectorAll("img[data-chat-media]")];
+  for (const img of nodes) {
+    if (img.dataset.ready) continue;
+    img.dataset.ready = "1";
+    try {
+      const res = await fetch(SB_URL + "/functions/v1/line-chat?path=" + encodeURIComponent(img.dataset.chatMedia), {
+        headers: { apikey: SB_KEY, Authorization: "Bearer " + SB_KEY, "x-board-token": authToken },
+      });
+      if (!res.ok) continue;
+      img.src = URL.createObjectURL(await res.blob());
+    } catch {}
+  }
+}
+
+async function sendChatReply() {
+  const text = ($("#chat-text")?.value || "").trim();
+  if (!chatUserId) return toast("請先選一位面試者。");
+  if (!text) return toast("請輸入要回覆的內容。");
+  const res = await fetch(SB_URL + "/functions/v1/line-chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", apikey: SB_KEY, Authorization: "Bearer " + SB_KEY },
+    body: JSON.stringify({ p_token: authToken, line_user_id: chatUserId, text }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.ok === false) throw new Error(data.error || "回覆沒有送出");
+  if ($("#chat-text")) $("#chat-text").value = "";
+  await loadCloud();
+  await refreshChat(false);
+  toast(data.mode === "reply" ? "已回覆。" : "已用推播回覆。");
+}
+
 function renderChrome() {
   const humanN = candidates.filter((c) => c.human_requested_at).length;
   const today = taipeiToday();
   const todayN = new Set(bookings.filter((b) => b.interview_date === today).map((b) => b.candidate_id)).size;
   const hc = $("#head-chips");
-  if (hc) hc.innerHTML = `<a class="f-chip${humanN ? " hot" : ""}" href="#queue">${ico("inbox", 15)} 轉人工 <b>${humanN}</b></a><span class="f-chip">${ico("cal", 15)} 今天面試 <b>${todayN}</b></span>`;
+  const unreadN = chatThreads.reduce((n, t) => n + (Number(t.unread) || 0), 0);
+  if (hc) hc.innerHTML = `<a class="f-chip${humanN ? " hot" : ""}" href="#queue">${ico("inbox", 15)} 轉人工 <b>${humanN}</b></a><a class="f-chip${unreadN ? " hot" : ""}" href="#chat">${ico("inbox", 15)} 聊天室 <b>${unreadN}</b></a><span class="f-chip">${ico("cal", 15)} 今天面試 <b>${todayN}</b></span>`;
 }
 
 function render() {
@@ -1605,7 +1716,8 @@ function render() {
     return;
   }
   const open = new Set([...document.querySelectorAll("#app details[data-k][open]")].map((d) => d.dataset.k));
-  $("#app").innerHTML = `${renderHumanQueue()}${renderStats()}${renderSchedule(r)}${renderPeople()}${renderTemplates()}${renderSettings(r)}`;
+  $("#app").innerHTML = `${renderHumanQueue()}${renderChat()}${renderStats()}${renderSchedule(r)}${renderPeople()}${renderTemplates()}${renderSettings(r)}`;
+  paintChatMedia();
   document.querySelectorAll("#app details[data-k]").forEach((d) => { if (open.has(d.dataset.k)) d.open = true; });
 }
 
@@ -1927,13 +2039,39 @@ document.addEventListener("click", (e) => {
     });
     return;
   }
-  if (a === "resume-auto") {
+  if (a === "resume-auto" || a === "chat-release") {
     guarded(async () => {
-      const lineName = candidates.find((c) => c.line_user_id === v)?.line_name || "";
-      await rpc("xinghong_set_line_mode", { p_line_user_id: v, p_mode: "auto", p_line_name: lineName });
+      const released = await rpc("xinghong_chat_release", { p_line_user_id: v }).catch(() => null);
+      if (!released || released.ok === false) {
+        const lineName = candidates.find((c) => c.line_user_id === v)?.line_name || "";
+        await rpc("xinghong_set_line_mode", { p_line_user_id: v, p_mode: "auto", p_line_name: lineName });
+      }
       await loadCloud();
-      toast("已恢復自動回覆。");
+      await refreshChat(true);
+      toast("已交回 AI 自動回覆。");
       render();
+    });
+    return;
+  }
+  if (a === "chat-takeover") {
+    guarded(async () => {
+      const taken = await rpc("xinghong_chat_takeover", { p_line_user_id: v });
+      if (taken?.ok === false) throw new Error(taken.error || "接手失敗");
+      chatUserId = v;
+      await loadCloud();
+      await refreshChat(false);
+      toast("已接手，AI 停止自動回覆。");
+      render();
+    });
+    return;
+  }
+  if (a === "open-chat") {
+    chatUserId = v;
+    location.hash = "#chat";
+    guarded(async () => {
+      await refreshChat(false);
+      render();
+      $("#chat")?.scrollIntoView({ block: "start" });
     });
     return;
   }
@@ -2194,6 +2332,10 @@ document.addEventListener("submit", (e) => {
   e.preventDefault();
   const f = e.target,
     data = Object.fromEntries(new FormData(f));
+  if (f.id === "chat-form") {
+    guarded(sendChatReply);
+    return;
+  }
   if (f.id === "dir-form") {
     if (data.pool === "admin" && data.officeId !== "taichung") {
       toast("行政面試固定在台中。");
@@ -2966,6 +3108,13 @@ function clearAuth() {
   authToken = "";
   authName = "";
   authed = false;
+  chatThreads = [];
+  chatMessages = [];
+  chatUserId = "";
+  if (chatPoll) {
+    clearInterval(chatPoll);
+    chatPoll = 0;
+  }
   ownerHint = false;
   resetStaffUi();
   try {
@@ -3024,7 +3173,13 @@ function startApp() {
   setAuthChrome();
   try {
     render();
-    loadCloud().then(render).catch((err) => toast("讀取雲端失敗：" + rpcError(err)));
+    loadCloud()
+      .then(() => refreshChat(true))
+      .then(() => {
+        render();
+        startChatPoll();
+      })
+      .catch((err) => toast("讀取雲端失敗：" + rpcError(err)));
   } catch (err) {
     toast("畫面載入失敗，請按 Ctrl+F5：" + rpcError(err));
   }

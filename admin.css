@@ -270,6 +270,23 @@ dialog.drawer #dialog-close{display:none}
 .loc-f{flex:1;min-width:0}.loc-f label.fld:last-child{margin-bottom:0}.loc-f textarea{resize:vertical}
 .loc .del{flex:none;margin-top:16px;color:var(--bad)}
 @media (max-width:1100px){.tpl-main{grid-template-columns:1fr}}
+.chat-layout{display:grid;grid-template-columns:minmax(220px,280px) 1fr;gap:12px;min-height:520px}
+.chat-list{overflow:auto;max-height:640px;border:1px solid var(--line);border-radius:18px;background:var(--sunken)}
+.chat-item{display:block;width:100%;text-align:left;padding:12px 14px;border:0;border-bottom:1px solid var(--line);background:transparent;color:inherit;cursor:pointer}
+.chat-item.on,.chat-item:hover{background:var(--hover)}
+.chat-item b{display:flex;justify-content:space-between;gap:8px;font-weight:500}
+.chat-item small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-pane{display:flex;flex-direction:column;min-height:520px;border:1px solid var(--line);border-radius:18px;background:var(--glass-2)}
+.chat-head{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
+.chat-log{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:8px;max-height:460px}
+.chat-msg{max-width:78%;padding:8px 12px;border-radius:14px;background:var(--glass-3);white-space:pre-wrap;word-break:break-word}
+.chat-msg.candidate{align-self:flex-start}
+.chat-msg.ai,.chat-msg.staff{align-self:flex-end;background:var(--acc-soft)}
+.chat-msg.system{align-self:center;background:transparent;color:var(--ink-3);font-size:12.5px}
+.chat-msg img{max-width:220px;border-radius:10px;display:block;margin-top:6px}
+.chat-compose{display:flex;gap:8px;padding:12px;border-top:1px solid var(--line)}
+.chat-compose textarea{flex:1;min-height:64px;resize:vertical}
+@media (max-width:760px){.chat-layout{grid-template-columns:1fr}.chat-list{max-height:220px}}
 :root.dir-view .f-rail,:root.dir-view .f-pills{display:none}
 
 /* 面試後台登入（工具箱帳號） */
