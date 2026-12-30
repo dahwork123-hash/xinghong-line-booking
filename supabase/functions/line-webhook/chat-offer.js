@@ -51,18 +51,59 @@ export const OFFICES = {
     arrival: "目前桃園面試地點請依招募同仁通知。",
     weather: WEATHER,
   },
+  shuangbei: {
+    id: "shuangbei",
+    city: "雙北",
+    label: "雙北",
+    address: "雙北面試地點請依招募同仁通知",
+    arrival: "目前雙北面試地點請依招募同仁通知。",
+    weather: WEATHER,
+  },
+  keelung: {
+    id: "keelung",
+    city: "基隆",
+    label: "基隆",
+    address: "基隆面試地點請依招募同仁通知",
+    arrival: "目前基隆面試地點請依招募同仁通知。",
+    weather: WEATHER,
+  },
+  yilan: {
+    id: "yilan",
+    city: "宜蘭",
+    label: "宜蘭",
+    address: "宜蘭面試地點請依招募同仁通知",
+    arrival: "目前宜蘭面試地點請依招募同仁通知。",
+    weather: WEATHER,
+  },
+  tainan: {
+    id: "tainan",
+    city: "台南",
+    label: "台南",
+    address: "台南面試地點請依招募同仁通知",
+    arrival: "目前台南面試地點請依招募同仁通知。",
+    weather: WEATHER,
+  },
+  kaohsiung: {
+    id: "kaohsiung",
+    city: "高雄",
+    label: "高雄",
+    address: "高雄面試地點請依招募同仁通知",
+    arrival: "目前高雄面試地點請依招募同仁通知。",
+    weather: WEATHER,
+  },
 };
 
 export const TAICHUNG_OFFICE = OFFICES.taichung;
-export const CITIES = ["新竹", "桃園", "台中", "彰化", "嘉義", "南投"];
+export const CITIES = ["新竹", "桃園", "台中", "彰化", "嘉義", "南投", "雙北", "基隆", "宜蘭", "台南", "高雄"];
 export const JOBS = ["社宅顧問", "儲備主管"];
 
 function cleanLineText(text) {
   return String(text || "").replace(/[\s\u200b\u200c\u200d\ufeff]/g, "");
 }
 
-// 6 縣市常見鄉鎮市區／地名 → 面試縣市。比對前會先把「臺」換成「台」。
+// 各面試區域常見鄉鎮市區／地名 → 面試區域。比對前會先把「臺」換成「台」。
 // 同名地區（例：新竹市東區、嘉義市西區）單獨回覆時歸台中；前面帶縣市（「新竹東區」）時以前綴縣市為準。
+// 雙北涵蓋台北＋新北；與既有縣市同名的區（大安、信義、中山、大同、中正、仁愛等）不另列，避免蓋掉原本對應。
 export const CITY_ALIASES = {
   新竹: ["竹北", "竹東", "新豐", "湖口", "寶山", "芎林", "新埔", "關西", "北埔", "峨眉", "橫山", "尖石", "五峰"],
   桃園: ["中壢", "平鎮", "楊梅", "八德", "蘆竹", "龜山", "大園", "龍潭", "大溪", "觀音", "新屋", "復興", "青埔", "南崁", "內壢"],
@@ -76,10 +117,18 @@ export const CITY_ALIASES = {
   ],
   南投: ["草屯", "埔里", "竹山", "集集", "名間", "魚池", "水里", "中寮", "國姓", "鹿谷", "信義", "仁愛"],
   嘉義: ["民雄", "朴子", "太保", "大林", "水上", "中埔", "新港", "布袋", "東石", "六腳", "義竹", "鹿草", "溪口", "梅山", "竹崎", "番路", "大埔", "阿里山"],
+  雙北: [
+    "台北", "新北", "板橋", "三重", "中和", "永和", "新莊", "新店", "土城", "蘆洲", "汐止", "樹林", "鶯歌", "三峽", "淡水",
+    "林口", "五股", "泰山", "八里", "萬華", "松山", "內湖", "南港", "士林", "北投", "文山", "深坑", "瑞芳",
+  ],
+  基隆: ["七堵", "暖暖", "安樂"],
+  宜蘭: ["羅東", "蘇澳", "頭城", "礁溪", "冬山", "五結", "三星", "南澳", "員山", "壯圍"],
+  台南: ["永康", "安南", "安平", "新營", "善化", "麻豆", "佳里", "新化", "歸仁", "仁德", "關廟", "玉井", "白河"],
+  高雄: ["鳳山", "左營", "楠梓", "三民", "前鎮", "苓雅", "鼓山", "旗津", "小港", "岡山", "路竹", "仁武", "大寮", "林園", "橋頭", "美濃", "旗山"],
 };
 
 // 不在服務範圍、但也不可能是姓名的台灣縣市。
-export const OTHER_TAIWAN_CITIES = ["台北", "新北", "基隆", "宜蘭", "苗栗", "雲林", "台南", "高雄", "屏東", "花蓮", "台東", "澎湖", "金門", "馬祖"];
+export const OTHER_TAIWAN_CITIES = ["苗栗", "雲林", "屏東", "花蓮", "台東", "澎湖", "金門", "馬祖"];
 
 const ALIAS_TO_CITY = new Map();
 for (const [city, aliases] of Object.entries(CITY_ALIASES)) {
@@ -119,7 +168,7 @@ export function parseCityAlias(text) {
   return m[1] || ALIAS_TO_CITY.get(m[2]) || "";
 }
 
-/** 台灣縣市或 6 縣市鄉鎮市區名（不論是否在服務範圍）。 */
+/** 台灣縣市或面試區域鄉鎮市區名（不論是否在服務範圍）。 */
 export function isTaiwanPlaceName(text) {
   const t = normalizePlaceText(text);
   return Boolean(parseCityAlias(t) || OTHER_CITY_RE.test(t));
@@ -149,6 +198,13 @@ export const CITY_TO_OFFICE = {
   彰化: "changhua",
   嘉義: "chiayi",
   南投: "nantou",
+  雙北: "shuangbei",
+  台北: "shuangbei",
+  新北: "shuangbei",
+  基隆: "keelung",
+  宜蘭: "yilan",
+  台南: "tainan",
+  高雄: "kaohsiung",
 };
 
 export const DEFAULT_TAICHUNG_WEEK = {
@@ -166,6 +222,11 @@ export const DEFAULT_CITY_WEEKS = {
   hsinchu: { 2: ["14:00-16:00"], 4: ["14:00-16:00"] },
   taoyuan: {},
   nantou: {},
+  shuangbei: {},
+  keelung: {},
+  yilan: {},
+  tainan: {},
+  kaohsiung: {},
 };
 
 export const DEFAULT_CITY_RULES = [
@@ -175,6 +236,11 @@ export const DEFAULT_CITY_RULES = [
   { officeId: "changhua", pool: "general", capacity: 5, isoWeekdays: DEFAULT_CITY_WEEKS.changhua },
   { officeId: "chiayi", pool: "general", capacity: 5, isoWeekdays: DEFAULT_CITY_WEEKS.chiayi },
   { officeId: "nantou", pool: "general", capacity: 5, isoWeekdays: DEFAULT_CITY_WEEKS.nantou },
+  { officeId: "shuangbei", pool: "general", capacity: 5, isoWeekdays: DEFAULT_CITY_WEEKS.shuangbei },
+  { officeId: "keelung", pool: "general", capacity: 5, isoWeekdays: DEFAULT_CITY_WEEKS.keelung },
+  { officeId: "yilan", pool: "general", capacity: 5, isoWeekdays: DEFAULT_CITY_WEEKS.yilan },
+  { officeId: "tainan", pool: "general", capacity: 5, isoWeekdays: DEFAULT_CITY_WEEKS.tainan },
+  { officeId: "kaohsiung", pool: "general", capacity: 5, isoWeekdays: DEFAULT_CITY_WEEKS.kaohsiung },
 ];
 
 export function officeForCity(city) {
@@ -929,8 +995,13 @@ export const TAP_PLACES = {
   ],
   彰化: [{ id: "changhua", label: "華山路", address: "彰化縣彰化市華山路37號11樓之4" }],
   嘉義: [{ id: "chiayi", label: "上海路", address: "嘉義市西區上海路175號2樓" }],
+  雙北: [{ id: "shuangbei", label: "雙北", address: "雙北面試地點請依招募同仁通知" }],
+  基隆: [{ id: "keelung", label: "基隆", address: "基隆面試地點請依招募同仁通知" }],
+  宜蘭: [{ id: "yilan", label: "宜蘭", address: "宜蘭面試地點請依招募同仁通知" }],
+  台南: [{ id: "tainan", label: "台南", address: "台南面試地點請依招募同仁通知" }],
+  高雄: [{ id: "kaohsiung", label: "高雄", address: "高雄面試地點請依招募同仁通知" }],
 };
-const TAP_CITIES = ["台中", "彰化", "南投", "桃園", "新竹", "嘉義"];
+const TAP_CITIES = ["台中", "彰化", "南投", "桃園", "新竹", "嘉義", "雙北", "基隆", "宜蘭", "台南", "高雄"];
 
 export function placeById(id) {
   for (const list of Object.values(TAP_PLACES)) {

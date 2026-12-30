@@ -13,7 +13,7 @@ import {
   OFFICES as INTERVIEW_OFFICES,
   DEFAULT_CITY_RULES,
   DEFAULT_TAICHUNG_WEEK,
-} from "./source/src/chat-offer.js?v=slotfix1";
+} from "./source/src/chat-offer.js?v=cities20261230";
 import {
   listDaySlots,
   upsertSlot,
@@ -22,12 +22,24 @@ import {
   slotKey as makeSlotKey,
   parseSlotRef,
   slotRef,
-} from "./source/src/schedule-slots.mjs?v=slotfix1";
+} from "./source/src/schedule-slots.mjs?v=cities20261230";
 
 const DAY = ["", "一", "二", "三", "四", "五", "六", "日"];
-const OFFICES = { taichung: "台中", hsinchu: "新竹", taoyuan: "桃園", changhua: "彰化", chiayi: "嘉義", nantou: "南投" };
+const OFFICES = {
+  taichung: "台中",
+  hsinchu: "新竹",
+  taoyuan: "桃園",
+  changhua: "彰化",
+  chiayi: "嘉義",
+  nantou: "南投",
+  shuangbei: "雙北",
+  keelung: "基隆",
+  yilan: "宜蘭",
+  tainan: "台南",
+  kaohsiung: "高雄",
+};
 const JOBS = ["社宅顧問", "儲備主管"];
-const CITIES = ["新竹", "桃園", "台中", "彰化", "嘉義", "南投"];
+const CITIES = ["新竹", "桃園", "台中", "彰化", "嘉義", "南投", "雙北", "基隆", "宜蘭", "台南", "高雄"];
 const SOURCES = ["104人力銀行", "1111人力銀行", "FB廣告", "其他", "未知"];
 const SB_URL = "https://xpbownhiedurytlyqszu.supabase.co";
 const SB_KEY = "sb_publishable__436wSaJmMI04vWqRSYAug_AQ0Jo5Lm";
@@ -1301,7 +1313,7 @@ function renderClosedDates(city = currentCity()) {
     .join("");
   return `<div class="card pad closed-card"><div class="card-h"><h2>暫停面試日期</h2></div>
 <div class="closed-form"><label class="mini">日期<input class="input" type="date" id="closed-date-input" min="${esc(today)}"></label><label class="mini">範圍<select class="input" id="closed-date-scope">${options}</select></label><button type="button" class="btn pri" data-act="add-closed-date">新增暫停</button></div>
-<p class="muted sm">「全部縣市」＝六個縣市這天都不能約（颱風假、國定假）；選單一縣市只停那個縣市，其他縣市照常可預約。</p>
+<p class="muted sm">「全部縣市」＝全部面試區域這天都不能約（颱風假、國定假）；選單一縣市只停那個縣市，其他縣市照常可預約。</p>
 ${rows ? `<ul class="closed-list">${rows}</ul>` : '<p class="muted sm">目前沒有暫停面試的日期。</p>'}</div>`;
 }
 
@@ -1890,7 +1902,7 @@ document.addEventListener("click", (e) => {
     }).length;
     const ask =
       scope === "all"
-        ? `確定把 ${ymd} 標成「全部縣市」停面？六個縣市這天都不能預約。`
+        ? `確定把 ${ymd} 標成「全部縣市」停面？全部面試區域這天都不能預約。`
         : `確定把 ${ymd} 標成「${scope}」停面？其他縣市仍可預約。`;
     if (!confirm(ask + (booked ? `\n這天已有 ${booked} 場預約，不會自動取消，請另行聯絡。` : ""))) return;
     if (!addClosedDate(board, ymd, scope)) return;

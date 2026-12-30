@@ -12,7 +12,19 @@ import {
 } from "../src/chat-offer.js";
 
 const ROOT = new URL("../../", import.meta.url);
-const CITY_OFFICE = { 桃園: "taoyuan", 新竹: "hsinchu", 台中: "taichung", 彰化: "changhua", 嘉義: "chiayi", 南投: "nantou" };
+const CITY_OFFICE = {
+  桃園: "taoyuan",
+  新竹: "hsinchu",
+  台中: "taichung",
+  彰化: "changhua",
+  嘉義: "chiayi",
+  南投: "nantou",
+  雙北: "shuangbei",
+  基隆: "keelung",
+  宜蘭: "yilan",
+  台南: "tainan",
+  高雄: "kaohsiung",
+};
 const OPEN_CITIES = ["桃園", "新竹", "台中", "彰化", "嘉義"];
 const WEEK = { 4: ["14:00-16:00"], 5: ["14:00-16:00"] }; // 每個縣市禮拜四、五下午各一場
 const TODAY = "2026-12-17"; // 禮拜四；2026-12-24 為下禮拜四、2026-11-13 已過
@@ -183,7 +195,7 @@ const HELPERS = [
 function boardSandbox({ board, city = "嘉義", confirmAnswer = true, inputs = {} } = {}) {
   const log = { confirms: [], toasts: [], dirty: [], rpc: [] };
   const ctx = {
-    CITIES: ["新竹", "桃園", "台中", "彰化", "嘉義", "南投"],
+    CITIES: ["新竹", "桃園", "台中", "彰化", "嘉義", "南投", "雙北", "基隆", "宜蘭", "台南", "高雄"],
     board,
     bookings: [],
     candidates: [],
@@ -250,7 +262,7 @@ test("normalizeClosedDatesByCity 過濾非法縣市／日期並去重排序", ()
     嘉義: ["2026-12-24", "2026-12-24", "2026-12-01", "bad", ""],
     臺中: ["2026-12-25"],
     台中: ["2026-12-20"],
-    高雄: ["2026-12-24"],
+    苗栗: ["2026-12-24"],
     彰化: [],
     新竹: "2026-12-24",
   });

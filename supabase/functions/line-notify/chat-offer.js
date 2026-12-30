@@ -51,10 +51,50 @@ export const OFFICES = {
     arrival: "目前桃園面試地點請依招募同仁通知。",
     weather: WEATHER,
   },
+  shuangbei: {
+    id: "shuangbei",
+    city: "雙北",
+    label: "雙北",
+    address: "雙北面試地點請依招募同仁通知",
+    arrival: "目前雙北面試地點請依招募同仁通知。",
+    weather: WEATHER,
+  },
+  keelung: {
+    id: "keelung",
+    city: "基隆",
+    label: "基隆",
+    address: "基隆面試地點請依招募同仁通知",
+    arrival: "目前基隆面試地點請依招募同仁通知。",
+    weather: WEATHER,
+  },
+  yilan: {
+    id: "yilan",
+    city: "宜蘭",
+    label: "宜蘭",
+    address: "宜蘭面試地點請依招募同仁通知",
+    arrival: "目前宜蘭面試地點請依招募同仁通知。",
+    weather: WEATHER,
+  },
+  tainan: {
+    id: "tainan",
+    city: "台南",
+    label: "台南",
+    address: "台南面試地點請依招募同仁通知",
+    arrival: "目前台南面試地點請依招募同仁通知。",
+    weather: WEATHER,
+  },
+  kaohsiung: {
+    id: "kaohsiung",
+    city: "高雄",
+    label: "高雄",
+    address: "高雄面試地點請依招募同仁通知",
+    arrival: "目前高雄面試地點請依招募同仁通知。",
+    weather: WEATHER,
+  },
 };
 
 export const TAICHUNG_OFFICE = OFFICES.taichung;
-export const CITIES = ["新竹", "桃園", "台中", "彰化", "嘉義", "南投"];
+export const CITIES = ["新竹", "桃園", "台中", "彰化", "嘉義", "南投", "雙北", "基隆", "宜蘭", "台南", "高雄"];
 export const JOBS = ["社宅顧問", "儲備主管"];
 
 function cleanLineText(text) {
@@ -75,6 +115,13 @@ export const CITY_TO_OFFICE = {
   彰化: "changhua",
   嘉義: "chiayi",
   南投: "nantou",
+  雙北: "shuangbei",
+  台北: "shuangbei",
+  新北: "shuangbei",
+  基隆: "keelung",
+  宜蘭: "yilan",
+  台南: "tainan",
+  高雄: "kaohsiung",
 };
 
 export const DEFAULT_TAICHUNG_WEEK = {
@@ -92,6 +139,11 @@ export const DEFAULT_CITY_WEEKS = {
   hsinchu: { 2: ["14:00-16:00"], 4: ["14:00-16:00"] },
   taoyuan: {},
   nantou: {},
+  shuangbei: {},
+  keelung: {},
+  yilan: {},
+  tainan: {},
+  kaohsiung: {},
 };
 
 export const DEFAULT_CITY_RULES = [
@@ -101,6 +153,11 @@ export const DEFAULT_CITY_RULES = [
   { officeId: "changhua", pool: "general", capacity: 5, isoWeekdays: DEFAULT_CITY_WEEKS.changhua },
   { officeId: "chiayi", pool: "general", capacity: 5, isoWeekdays: DEFAULT_CITY_WEEKS.chiayi },
   { officeId: "nantou", pool: "general", capacity: 5, isoWeekdays: DEFAULT_CITY_WEEKS.nantou },
+  { officeId: "shuangbei", pool: "general", capacity: 5, isoWeekdays: DEFAULT_CITY_WEEKS.shuangbei },
+  { officeId: "keelung", pool: "general", capacity: 5, isoWeekdays: DEFAULT_CITY_WEEKS.keelung },
+  { officeId: "yilan", pool: "general", capacity: 5, isoWeekdays: DEFAULT_CITY_WEEKS.yilan },
+  { officeId: "tainan", pool: "general", capacity: 5, isoWeekdays: DEFAULT_CITY_WEEKS.tainan },
+  { officeId: "kaohsiung", pool: "general", capacity: 5, isoWeekdays: DEFAULT_CITY_WEEKS.kaohsiung },
 ];
 
 export function officeForCity(city) {
@@ -230,7 +287,7 @@ export function normalizePhone(text) {
 export function looksLikePersonName(text) {
   const t = String(text || "").replace(/\s+/g, "");
   if (t.length < 2 || t.length > 20) return false;
-  if (CITIES.includes(t) || parseJob(t)) return false;
+  if (CITIES.includes(t) || t === "台北" || t === "新北" || parseJob(t)) return false;
   if (/預約|面試|取消|聯絡|常見|綁定|工作內容|薪資|工時|禮拜|星期|[週周][一二三四五六日1-7]|上午|下午|晚上|可以|下個?[週周]/.test(t)) return false;
   if (YES_REPLY.test(t) || looksLikeCourtesy(t)) return false;
   if (normalizePhone(t)) return false;
@@ -259,8 +316,9 @@ export function directorById(schedule, id) {
 }
 
 export function extractCity(text) {
-  const t = String(text || "").replace(/\s+/g, "");
+  const t = String(text || "").replace(/\s+/g, "").replace(/臺/g, "台");
   const hits = CITIES.filter((city) => t.includes(city));
+  if (!hits.length && (t.includes("台北") || t.includes("新北"))) return "雙北";
   return hits.length === 1 ? hits[0] : "";
 }
 
@@ -774,6 +832,7 @@ export function classifyLineText(text) {
   if (/^(取消預約|不能來了)$/.test(t)) return { kind: "cancel" };
   if (JOBS.includes(t)) return { kind: "job", value: t };
   if (CITIES.includes(t)) return { kind: "city", value: t };
+  if (/^(台北|新北)(市|縣)?$/.test(t.replace(/臺/g, "台"))) return { kind: "city", value: "雙北" };
   if (/^0\d{8,12}$/.test(t)) return { kind: "phone", value: t };
   return { kind: "chat" };
 }
@@ -789,8 +848,13 @@ export const TAP_PLACES = {
   ],
   彰化: [{ id: "changhua", label: "華山路", address: "彰化縣彰化市華山路37號11樓之4" }],
   嘉義: [{ id: "chiayi", label: "上海路", address: "嘉義市西區上海路175號2樓" }],
+  雙北: [{ id: "shuangbei", label: "雙北", address: "雙北面試地點請依招募同仁通知" }],
+  基隆: [{ id: "keelung", label: "基隆", address: "基隆面試地點請依招募同仁通知" }],
+  宜蘭: [{ id: "yilan", label: "宜蘭", address: "宜蘭面試地點請依招募同仁通知" }],
+  台南: [{ id: "tainan", label: "台南", address: "台南面試地點請依招募同仁通知" }],
+  高雄: [{ id: "kaohsiung", label: "高雄", address: "高雄面試地點請依招募同仁通知" }],
 };
-const TAP_CITIES = ["台中", "彰化", "南投", "桃園", "新竹", "嘉義"];
+const TAP_CITIES = ["台中", "彰化", "南投", "桃園", "新竹", "嘉義", "雙北", "基隆", "宜蘭", "台南", "高雄"];
 
 export function placeById(id) {
   for (const list of Object.values(TAP_PLACES)) {
