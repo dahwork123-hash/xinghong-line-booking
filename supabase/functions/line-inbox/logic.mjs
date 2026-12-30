@@ -39,3 +39,86 @@ export function eventsForAi(events, humanIds) {
     return id && !blocked.has(id);
   });
 }
+
+export const WELCOME_TEXT = [
+  "您好，歡迎加入星鴻社會住宅徵才專區😊",
+  "",
+  "我是星小鴻，協助您預約面試！",
+  "",
+  "👇 請直接點選下方按鈕",
+  "",
+  "📅【預約面試】",
+  "預約面試、修改時間或取消預約",
+  "",
+  "🔍【我的面試】",
+  "查詢面試時間及地點",
+  "",
+  "💬【人工服務】",
+  "其他問題由專人為您解答",
+  "",
+  "想預約面試，請點選下方的「預約面試」→「預約」",
+  "",
+  "依照畫面提示操作，即可完成預約。",
+  "",
+  "期待與您見面聊聊！",
+].join("\n");
+
+export const MENU_TEXT = "請選擇要做什麼：";
+
+const MENU_TEXTS = new Set(["預約面試", "預約", "預約／取消", "預約/取消"]);
+
+function postbackButton(label, data) {
+  return {
+    type: "action",
+    action: { type: "postback", label, data, displayText: label },
+  };
+}
+
+export function instantReplyKind(event) {
+  if (event?.type === "follow") return "welcome";
+  if (event?.type === "postback" && String(event.postback?.data || "") === "m:promo") return "welcome";
+  if (event?.type === "postback" && String(event.postback?.data || "") === "m:menu") return "menu";
+  if (event?.type === "message" && event.message?.type === "text" && MENU_TEXTS.has(String(event.message.text || "").trim())) {
+    return "menu";
+  }
+  return "";
+}
+
+export function instantReplyMessage(kind) {
+  if (kind === "welcome") {
+    return {
+      type: "text",
+      text: WELCOME_TEXT,
+      quickReply: {
+        items: [postbackButton("預約面試", "m:menu"), postbackButton("我的面試", "m:mine"), postbackButton("人工服務", "m:human")],
+      },
+    };
+  }
+  if (kind === "menu") {
+    return {
+      type: "text",
+      text: MENU_TEXT,
+      quickReply: {
+        items: [postbackButton("預約", "m:reserve"), postbackButton("修改時間", "m:change"), postbackButton("取消面試", "m:cancel")],
+      },
+    };
+  }
+  return null;
+}
+
+export function inboundLog(event) {
+  if (event?.type === "follow") return { text: "加入官方帳號", kind: "text", lineMessageId: "" };
+  if (event?.type === "postback") {
+    return { text: "按鈕：" + String(event.postback?.data || ""), kind: "text", lineMessageId: "" };
+  }
+  const message = event?.message;
+  return {
+    text: messagePreview(message),
+    kind: messageKind(message),
+    lineMessageId: message?.id ? String(message.id) : "",
+  };
+}
+
+export function shouldHandleEvent(event) {
+  return event?.type === "message" || event?.type === "follow" || event?.type === "postback";
+}

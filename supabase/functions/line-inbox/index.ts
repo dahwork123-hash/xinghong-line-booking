@@ -1,9 +1,11 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import {
   eventsForAi,
-  messageKind,
-  messagePreview,
+  inboundLog,
+  instantReplyKind,
+  instantReplyMessage,
   shouldForwardToAi,
+  shouldHandleEvent,
 } from "./logic.mjs";
 
 const encoder = new TextEncoder();
@@ -80,6 +82,16 @@ async function notifyWaiting(sb: ReturnType<typeof admin>, token: string, name: 
   });
 }
 
+async function replyLine(token: string, replyToken: string, message: unknown) {
+  if (!token || !replyToken || !message) return false;
+  const res = await fetch("https://api.line.me/v2/bot/message/reply", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+    body: JSON.stringify({ replyToken, messages: [message] }),
+  });
+  return res.ok;
+}
+
 async function forwardAi(rawBody: string, events: unknown[]) {
   const url = Deno.env.get("AI_WEBHOOK_URL") || "";
   const auth = Deno.env.get("AI_WEBHOOK_AUTH") || "";
@@ -101,20 +113,23 @@ async function handlePayload(raw: string) {
   for (const event of payload.events || []) {
     const userId = event?.source?.userId || "";
     if (!userId || event?.source?.type !== "user") continue;
-    if (event.type !== "message" && event.type !== "follow") continue;
+    if (!shouldHandleEvent(event)) continue;
 
-    const displayName = await lineProfile(lineToken, userId);
-    const message = event.type === "follow" ? null : event.message;
-    const stored = message ? await storeContent(sb, lineToken, userId, message) : { path: "", contentType: "", filename: "" };
-    const text = event.type === "follow" ? "加入官方帳號" : messagePreview(message);
+    const message = event.type === "message" ? event.message : null;
+    const logged = inboundLog(event);
+    const kind = instantReplyKind(event);
+    const reply = instantReplyMessage(kind);
+    // 固定回覆要快：先寫入並判斷人工模式，成功送出後再補顯示名稱與附件。
+    const displayName = reply ? "" : await lineProfile(lineToken, userId);
+    const stored = !reply && message ? await storeContent(sb, lineToken, userId, message) : { path: "", contentType: "", filename: "" };
     const { data, error } = await sb.rpc("xinghong_chat_ingest", {
       p_line_user_id: userId,
       p_display_name: displayName,
       p_event_id: event.webhookEventId || "",
       p_reply_token: event.replyToken || "",
-      p_text: text,
-      p_kind: message ? messageKind(message) : "text",
-      p_line_message_id: message?.id ? String(message.id) : "",
+      p_text: logged.text,
+      p_kind: logged.kind,
+      p_line_message_id: logged.lineMessageId,
       p_storage_path: stored.path,
       p_content_type: stored.contentType,
       p_filename: stored.filename,
@@ -124,9 +139,33 @@ async function handlePayload(raw: string) {
       continue;
     }
     if (data?.duplicate) continue;
-    if (data?.notify) await notifyWaiting(sb, lineToken, displayName, text);
-    if (shouldForwardToAi(data?.line_mode)) forwardEvents.push(event);
-    else humanIds.add(userId);
+
+    const human = !shouldForwardToAi(data?.line_mode);
+    if (human) {
+      humanIds.add(userId);
+      if (data?.notify) await notifyWaiting(sb, lineToken, displayName || (await lineProfile(lineToken, userId)), logged.text);
+      continue;
+    }
+
+    if (reply) {
+      const sent = await replyLine(lineToken, event.replyToken || "", reply);
+      if (sent) {
+        const saved = await sb.rpc("xinghong_chat_log_ai", {
+          p_line_user_id: userId,
+          p_text: reply.text,
+          p_kind: "text",
+          p_line_message_id: "",
+        });
+        if (saved.error) console.error("xinghong_chat_log_ai", saved.error.message);
+        const name = await lineProfile(lineToken, userId);
+        if (name) {
+          await sb.from("xinghong_chat_threads").update({ display_name: name }).eq("line_user_id", userId);
+        }
+        continue;
+      }
+    }
+    if (data?.notify) await notifyWaiting(sb, lineToken, displayName, logged.text);
+    forwardEvents.push(event);
   }
 
   const aiEvents = eventsForAi(forwardEvents, humanIds);
