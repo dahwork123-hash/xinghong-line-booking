@@ -56,7 +56,7 @@ function slotToken(start, end) {
 }
 function formatSlotRange(value) {
   const p = parseSlotTime(value);
-  return p ? p.start + "–" + p.end : String(value || "");
+  return p ? p.start : String(value || "");
 }
 function dirColor(id) {
   const palette = ["#0f7a56", "#1d6fbf", "#b45309", "#7c3aed", "#be185d", "#0f766e"];
@@ -331,7 +331,7 @@ async function detail(bid) {
   const b = data.booking,
     s = b.snapshot;
   modal(
-    `<h2>預約明細</h2><dl class="keyvalue"><dt>編號</dt><dd>${esc(b.id)}</dd><dt>姓名電話</dt><dd>${esc(b.name)}／${esc(b.phone)}</dd><dt>職務／應徵地</dt><dd>${jobLabel(b.job_id)}／${esc(b.apply_city)}</dd><dt>面試</dt><dd>${s.date} ${formatSlotRange(s.time)}<br>${esc(s.address)}<br>${esc(s.interviewer || "")}</dd><dt>狀態</dt><dd>${b.status === "confirmed" ? "已預約" : "已取消"}</dd></dl><div class="actions">${b.status === "confirmed" ? button("修改預約", "edit-booking", b.id) + button("取消預約", "cancel-booking", b.id, "danger") : ""}${button("人工接手", "handoff", b.candidate_id)}</div><h2>異動歷程</h2><ul class="history">${data.events.map((e) => `<li><small>${dateTime(e.at)} ${esc(e.actor.startsWith("line:") ? "本人" : e.actor)}</small>${esc({ created: "建立預約", rescheduled: "修改預約", cancelled: "取消預約" }[e.type] || e.type)}<br>${e.before_snapshot ? esc(JSON.parse(e.before_snapshot).date + " " + JSON.parse(e.before_snapshot).time) + " → " : ""}${esc(JSON.parse(e.after_snapshot).date + " " + JSON.parse(e.after_snapshot).time)}</li>`).join("")}</ul>`,
+    `<h2>預約明細</h2><dl class="keyvalue"><dt>編號</dt><dd>${esc(b.id)}</dd><dt>姓名電話</dt><dd>${esc(b.name)}／${esc(b.phone)}</dd><dt>職務／應徵地</dt><dd>${jobLabel(b.job_id)}／${esc(b.apply_city)}</dd><dt>面試</dt><dd>${s.date} ${formatSlotRange(s.time)}<br>${esc(s.address)}<br>${esc(s.interviewer || "")}</dd><dt>狀態</dt><dd>${b.status === "confirmed" ? "已預約" : "已取消"}</dd></dl><div class="actions">${b.status === "confirmed" ? button("修改預約", "edit-booking", b.id) + button("取消預約", "cancel-booking", b.id, "danger") : ""}${button("人工接手", "handoff", b.candidate_id)}</div><h2>異動歷程</h2><ul class="history">${data.events.map((e) => `<li><small>${dateTime(e.at)} ${esc(e.actor.startsWith("line:") ? "本人" : e.actor)}</small>${esc({ created: "建立預約", rescheduled: "修改預約", cancelled: "取消預約" }[e.type] || e.type)}<br>${e.before_snapshot ? esc(JSON.parse(e.before_snapshot).date + " " + formatSlotRange(JSON.parse(e.before_snapshot).time)) + " → " : ""}${esc(JSON.parse(e.after_snapshot).date + " " + formatSlotRange(JSON.parse(e.after_snapshot).time))}</li>`).join("")}</ul>`,
   );
 }
 let editorKey = null;
@@ -391,7 +391,7 @@ function slotForm(day, time = "") {
     current = board.assignments[key] || groupDirectors(r)[0]?.id || "",
     range = parseSlotTime(time || "14:00");
   modal(
-    `<h2>${time ? "調整這個時段" : "新增面試時間"}</h2><form id="slot-form" data-day="${day}" data-time="${esc(time)}"><label>開始時間<input name="start" type="time" value="${esc(range.start)}" required></label><label>結束時間<input name="end" type="time" value="${esc(range.end)}" required></label><label>這場由誰面試${select("directorId", groupDirectors(r).map((d) => [d.id, (d.unit ? d.unit + " " : "") + d.name]), current)}</label>${groupDirectors(r).length ? "" : "<p class='scope'>請先在上面新增這間分公司的處長。</p>"}${time ? button("刪掉這個時段", "remove-slot", day + "|" + time, "danger") : ""}<button class="primary" type="submit">${time ? "更新時段" : "加入時間表"}</button></form>`,
+    `<h2>${time ? "調整這個時段" : "新增面試時間"}</h2><form id="slot-form" data-day="${day}" data-time="${esc(time)}"><label>開始時間<input name="start" type="time" value="${esc(range.start)}" required></label><label>結束時間（名額與時段長度仍會用到）<input name="end" type="time" value="${esc(range.end)}" required></label><label>這場由誰面試${select("directorId", groupDirectors(r).map((d) => [d.id, (d.unit ? d.unit + " " : "") + d.name]), current)}</label>${groupDirectors(r).length ? "" : "<p class='scope'>請先在上面新增這間分公司的處長。</p>"}${time ? button("刪掉這個時段", "remove-slot", day + "|" + time, "danger") : ""}<button class="primary" type="submit">${time ? "更新時段" : "加入時間表"}</button></form>`,
   );
 }
 async function action(a, v) {
