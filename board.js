@@ -614,6 +614,23 @@ async function rpc(name, args = {}) {
   return rawRpc(name, args);
 }
 
+/* 設定頁「面試者要找真人時，通知誰」：選項＝後台名單（在名單加入或移除的人會自動跟著變） */
+let humanNotifyStaff = null;
+let humanNotifySelected = "";
+async function loadHumanNotifyStaff() {
+  try {
+    const r = await rpc("xinghong_human_notify_options");
+    if (r && r.ok && Array.isArray(r.rows)) {
+      humanNotifyStaff = r.rows;
+      humanNotifySelected = r.selected || "";
+      return true;
+    }
+  } catch (e) {
+    console.info("[面試後台] 讀不到後台名單選項，暫用原本的處長清單。", rpcError(e));
+  }
+  return false;
+}
+
 async function loadCloud() {
   const seen = scheduleEpoch;
   try {
@@ -643,6 +660,7 @@ async function loadCloud() {
     } else if (dirty) {
       persist(true).catch(() => {});
     }
+    await loadHumanNotifyStaff();
     reminders = (await rpc("xinghong_due_reminders")) || [];
     await loadStats();
   } catch (e) {
@@ -1535,7 +1553,25 @@ function renderSettings(r) {
   const extraBox = []
     .map((ex, i) => `<div class="office-extra"><b>辦公室 ${i + 2}</b><label class="fld">名稱<input class="input" data-extra-field="label" data-extra="${i}" maxlength="40" value="${esc(ex.label || "")}"></label><label class="fld">地址<input class="input" data-extra-field="address" data-extra="${i}" maxlength="80" value="${esc(ex.address || "")}"></label><label class="fld">上樓說明<input class="input" data-extra-field="arrival" data-extra="${i}" maxlength="160" value="${esc(ex.arrival || "")}"></label><button type="button" class="btn danger" data-act="remove-office" data-id="${i}">刪掉這個地址</button></div>`)
     .join("");
-  const humanDir = board.directors.find((d) => d.id === board.humanNotifyId);
+  // 「通知誰」列的是後台名單（可以使用面試平台的人），不是處長名單。
+  const staffRows = Array.isArray(humanNotifyStaff) ? humanNotifyStaff : null;
+  const humanSel = staffRows ? humanNotifySelected : board.humanNotifyId || "";
+  const humanStaff = staffRows ? staffRows.find((x) => x.id === humanSel) : null;
+  const humanDir = staffRows ? null : board.directors.find((d) => d.id === board.humanNotifyId);
+  const humanOptions = staffRows
+    ? staffRows
+        .map((x) => '<option value="' + esc(x.id) + '" ' + (x.id === humanSel ? "selected" : "") + '>' + esc([x.team, x.name].filter(Boolean).join(" ")) + (x.hasLine ? "" : "（尚未綁定 LINE）") + '</option>')
+        .join("")
+    : board.directors
+        .map((d) => '<option value="' + esc(d.id) + '" ' + (d.id === board.humanNotifyId ? "selected" : "") + '>' + esc([OFFICES[d.officeId], d.unit, d.name].filter(Boolean).join(" ")) + (d.notifyLine ? "" : "（尚未綁定 LINE）") + '</option>')
+        .join("");
+  const humanHint = humanStaff && !humanStaff.hasLine
+    ? '<p class="hint-card">' + esc(humanStaff.name) + ' 還沒綁定 LINE，綁定後才收得到。</p>'
+    : humanDir && !humanDir.notifyLine
+      ? '<p class="hint-card">' + esc(humanDir.name) + ' 還沒綁定 LINE，綁定後才收得到。</p>'
+      : staffRows && humanSel && !humanStaff
+        ? '<p class="hint-card">原本選的人已不在後台名單，請重新選擇。</p>'
+        : "";
   const people = board.directors
     .filter((d) => d.officeId === r.officeId)
     .map((d) => `<div class="pcard" style="--c:${color(d.id)}"><span class="av">${esc(d.name.slice(0, 1))}</span><div><b>${esc(d.name)}</b><small>${esc(d.unit || d.title)} · ${d.pool === "admin" ? "行政" : "一般職缺"}${directorBranch(d) ? " · " + esc(directorBranch(d).label) : ""}</small><small class="${d.notifyLine ? "" : "t-warn"}">${d.notifyLine ? "LINE已綁定" + (d.notifyLineName ? " · " + esc(d.notifyLineName) : "") : "尚未綁定 LINE · 碼 " + esc(d.bindCode || "")}</small></div><div class="pc-acts"><button class="btn" data-act="edit-dir" data-id="${esc(d.id)}">改姓名／綁定</button><a class="btn ghost" href="?dir=${encodeURIComponent(d.id)}" target="_blank" rel="opener">個人頁</a></div></div>`)
@@ -1552,7 +1588,7 @@ function renderSettings(r) {
     .map(([t, d, c, s]) => `<div class="feat"><div><b>${t}</b><small>${d}</small></div><span class="pill ${s === "可用" ? "ok" : c}">${s}</span></div>`)
     .join("");
   return `<section id="settings" class="sec"><div class="sec-head"><div><h1>設定</h1><p>處長在「排班表」，面試地點在「訊息範本」。</p></div><div class="tools"><button class="btn pri" data-act="save">${dirty ? "儲存（有未存變更）" : "儲存"}</button><button class="btn ghost" data-act="reset">回復台中預設時段</button></div></div>
-<div class="set-grid"><div class="card pad"><h2>面試者要找真人時，通知誰</h2><select class="input" id="human-notify"><option value="">不通知</option>${board.directors.map((d) => `<option value="${esc(d.id)}" ${d.id === board.humanNotifyId ? "selected" : ""}>${esc([OFFICES[d.officeId], d.unit, d.name].filter(Boolean).join(" "))}${d.notifyLine ? "" : "（尚未綁定 LINE）"}</option>`).join("")}</select>${humanDir && !humanDir.notifyLine ? `<p class="hint-card">${esc(humanDir.name)} 還沒綁定 LINE，綁定後才收得到。</p>` : ""}
+<div class="set-grid"><div class="card pad"><h2>面試者要找真人時，通知誰</h2><select class="input" id="human-notify"><option value="">不通知</option>${humanOptions}</select>${humanHint}
 <p class="muted sm mt">面試者在 LINE 按「找真人」時，會通知這個人。</p></div>
 <div class="card pad"><h2>功能狀態</h2><div class="feats">${feats}</div></div></div>
 <details class="card pad fold" data-k="offer-fold"><summary><b>${esc(OFFICES[r.officeId] || "")}約訪文案</b><small>LINE 回給面試者的可約時段，排班表改了會自動更新</small></summary><textarea class="input" id="line-offer" rows="10" maxlength="4900">${esc(offerText())}</textarea><div class="row-gap"><button type="button" class="btn" data-act="sync-offer">依時間表重產文案</button></div></details></section>`;
@@ -2279,6 +2315,7 @@ document.addEventListener("change", (e) => {
   }
   if (e.target.id === "human-notify") {
     board.humanNotifyId = e.target.value;
+    humanNotifySelected = e.target.value;
     persist(true);
     render();
     toast(e.target.value ? "面試者轉人工時會 LINE 通知這位主管。" : "轉人工時不通知主管。");
