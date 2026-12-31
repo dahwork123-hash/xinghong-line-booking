@@ -1116,7 +1116,7 @@ function renderHumanQueue() {
       return `<tr class="${w.late ? "late" : ""}"><td><b>${esc(when(c.human_requested_at))}</b><span class="pill ${w.late ? "bad" : "warn"}">${esc(w.text)}</span></td><td><b class="nm">${esc(c.name || "未填")}</b>${statAlias(c)}<small>${esc(c.phone || "未填電話")}</small></td><td><span class="pill">${esc(cityOf(c) || "—")}</span></td><td>${esc(kind)}${msg}</td><td>${paused ? '<span class="pill bad">機器人已暫停</span>' : '<span class="pill ok">機器人照常回覆</span>'}</td><td class="acts">${c.line_user_id ? `<button class="btn" data-act="open-chat" data-id="${esc(c.line_user_id)}">開聊天室</button>` : ""}<a class="btn ghost" href="https://chat.line.biz/" target="_blank" rel="noopener">LINE 後台</a>${c.line_user_id && !paused ? `<button class="btn" data-act="chat-takeover" data-id="${esc(c.line_user_id)}">接手</button>` : ""}${paused && c.line_user_id ? `<button class="btn" data-act="chat-release" data-id="${esc(c.line_user_id)}">交回</button>` : ""}<button class="btn pri" data-act="resolve-human" data-id="${esc(c.id)}">已處理</button></td></tr>`;
     })
     .join("");
-  return `<section id="queue" class="card q-card"><div class="q-head"><span class="q-num">${list.length}</span><div><h2>轉人工待處理</h2><small>${list.length} 位面試者等同仁回覆${late ? ` · <b class="t-bad">${late} 位已超過 2 小時</b>` : ""}</small></div><div class="q-tools"><button class="btn ghost" data-act="soon-reping">超過 2 小時再推播提醒 <span class="pill warn">${SOON}</span></button><a class="btn ghost" href="#settings">設定通知誰</a></div></div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>時間</th><th>面試者</th><th>縣市</th><th>原因</th><th>機器人</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><p class="foot-note">按「開聊天室」可在後台看對話並回覆。接手後 AI 停止自動回覆；交回或已處理後恢復。超過 2 小時會標紅。</p></section>`;
+  return `<section id="queue" class="card q-card"><div class="q-head"><span class="q-num">${list.length}</span><div><h2>轉人工待處理</h2><small>${list.length} 位面試者等同仁回覆${late ? ` · <b class="t-bad">${late} 位已超過 2 小時</b>` : ""}</small></div><div class="q-tools"><button class="btn ghost" data-act="reping-info">超過 2 小時再推播提醒 <span class="pill ok">可用</span></button><a class="btn ghost" href="#settings">設定通知誰</a></div></div><div class="tbl-wrap"><table class="tbl"><thead><tr><th>時間</th><th>面試者</th><th>縣市</th><th>原因</th><th>機器人</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><p class="foot-note">按「開聊天室」可在後台看對話並回覆。接手後 AI 停止自動回覆；交回或已處理後恢復。超過 2 小時會標紅。</p></section>`;
 }
 
 /* ---------- ② 各縣市面試儀表板 ---------- */
@@ -1583,7 +1583,7 @@ function renderSettings(r) {
     ["轉人工逾時標紅", "等超過 2 小時標紅並排在最上面", "ok", "可用"],
     ["未到標記", "面試時間過後可標「未到」，儀表板算未到人數", "warn", outcomeReady() ? "可用" : "待資料庫開通"],
     ["面試結果", "填錄取／再約／不錄取，報表看各縣市結果", "warn", outcomeReady() ? "可用" : "待資料庫開通"],
-    ["轉人工 2 小時再提醒", "逾時再推播給負責同仁", "bad", SOON],
+    ["轉人工 2 小時再提醒", "等超過 2 小時還沒有同仁回覆，會再推一次 LINE 給「通知誰」設定的人", "ok", "可用"],
   ]
     .map(([t, d, c, s]) => `<div class="feat"><div><b>${t}</b><small>${d}</small></div><span class="pill ${s === "可用" ? "ok" : c}">${s}</span></div>`)
     .join("");
@@ -2656,7 +2656,7 @@ document.addEventListener("click", (e) => {
     localStorage.setItem("xh-theme", next);
     return;
   }
-  if (a === "soon-reping") return soonModal("轉人工超過 2 小時再提醒", "等超過 2 小時還沒處理時，會再推一次 LINE 給「轉人工時通知誰」設定的主管。");
+  if (a === "reping-info") return modal(`<div class="dlg-head"><h2>轉人工超過 2 小時再提醒</h2><span class="pill ok">可用</span></div><p>面試者轉人工後，超過 2 小時還沒有同仁從後台聊天室回覆，系統會再推一次 LINE 給設定頁「面試者要找真人時，通知誰」選的人。每次等待只提醒一次；同仁回覆、按「已處理」，或面試者重新轉人工後，才會重新計算。</p><pre class="line-copy">【轉人工逾時提醒】\n姓名：王小明\n縣市：台中\n已等待：2 小時 5 分\n面試者轉人工後還沒有同仁回覆，請到面試後台聊天室回覆。</pre>`);
   if (a === "stat-preset") {
     ui.preset = v;
     if (v !== "custom") [statsFrom, statsTo] = presetRange(v);
