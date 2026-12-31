@@ -57,6 +57,15 @@ test("後台時段顯示只留開始時間", () => {
   assert.match(board, /name="end"/);
 });
 
+test("聊天室開啟後會捲到最新訊息", () => {
+  assert.match(board, /function scrollChatPane\(/);
+  assert.match(board, /chatForceBottom = true/);
+  assert.match(board, /requestAnimationFrame/);
+  assert.match(board, /chatLogNearBottom/);
+  const html = readFileSync(new URL("../../index.html", import.meta.url), "utf8");
+  assert.match(html, /board\.js\?v=chatbottom20261231/);
+});
+
 test("舊版後台畫面的時段也只顯示開始時間", () => {
   assert.match(app, /return p \? p\.start : String\(value \|\| ""\)/);
   assert.doesNotMatch(app, /p\.start \+ "–" \+ p\.end/);
