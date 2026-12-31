@@ -1619,6 +1619,60 @@ let chatUserId = "";
 let chatMessages = [];
 let chatPoll = 0;
 let chatBusy = false;
+let chatForceBottom = false;
+let chatStickBottom = true;
+let chatSavedScroll = 0;
+let chatScrollToken = 0;
+
+function chatLogNearBottom(log) {
+  if (!log) return true;
+  return log.scrollHeight - log.scrollTop - log.clientHeight < 48;
+}
+
+function rememberChatScroll() {
+  const log = $("#chat-log");
+  if (!log) return;
+  chatSavedScroll = log.scrollTop;
+  if (!chatForceBottom) chatStickBottom = chatLogNearBottom(log);
+}
+
+function placeChatScroll() {
+  const log = $("#chat-log");
+  if (!log) return;
+  if (chatForceBottom || chatStickBottom) log.scrollTop = log.scrollHeight;
+  else log.scrollTop = chatSavedScroll;
+}
+
+function scrollChatPane() {
+  const token = ++chatScrollToken;
+  const place = () => {
+    if (token !== chatScrollToken) return;
+    placeChatScroll();
+  };
+  place();
+  requestAnimationFrame(() => {
+    place();
+    requestAnimationFrame(place);
+  });
+  setTimeout(place, 80);
+  setTimeout(() => {
+    place();
+    if (token === chatScrollToken) chatForceBottom = false;
+  }, 320);
+  const log = $("#chat-log");
+  if (!log) return;
+  if (!log.dataset.scrollBound) {
+    log.dataset.scrollBound = "1";
+    log.addEventListener("scroll", () => {
+      chatStickBottom = chatLogNearBottom(log);
+      chatSavedScroll = log.scrollTop;
+      if (!chatStickBottom) chatForceBottom = false;
+    });
+  }
+  log.querySelectorAll("img").forEach((img) => {
+    img.addEventListener("load", place, { once: true });
+  });
+}
 
 function renderChat() {
   const current = chatThreads.find((t) => t.line_user_id === chatUserId) || null;
@@ -1666,7 +1720,7 @@ async function refreshChat(quiet) {
   if (!authed || chatBusy) return;
   chatBusy = true;
   const draft = $("#chat-text")?.value || "";
-  const stick = $("#chat-log") ? $("#chat-log").scrollHeight - $("#chat-log").scrollTop - $("#chat-log").clientHeight < 40 : true;
+  rememberChatScroll();
   try {
     await loadChatList();
     if (chatUserId) await loadChatThread(chatUserId);
@@ -1675,9 +1729,8 @@ async function refreshChat(quiet) {
       box.outerHTML = renderChat();
       const input = $("#chat-text");
       if (input && draft) input.value = draft;
-      const log = $("#chat-log");
-      if (log && stick) log.scrollTop = log.scrollHeight;
       paintChatMedia();
+      scrollChatPane();
       renderChrome();
     }
   } catch (err) {
@@ -1703,8 +1756,10 @@ async function paintChatMedia() {
       });
       if (!res.ok) continue;
       img.src = URL.createObjectURL(await res.blob());
+      img.addEventListener("load", placeChatScroll, { once: true });
     } catch {}
   }
+  scrollChatPane();
 }
 
 async function sendChatReply() {
@@ -1719,6 +1774,8 @@ async function sendChatReply() {
   const data = await res.json().catch(() => ({}));
   if (!res.ok || data.ok === false) throw new Error(data.error || "回覆沒有送出");
   if ($("#chat-text")) $("#chat-text").value = "";
+  chatForceBottom = true;
+  chatStickBottom = true;
   await loadCloud();
   await refreshChat(false);
   toast(data.mode === "reply" ? "已回覆。" : "已用推播回覆。");
@@ -1755,8 +1812,10 @@ function render() {
     return;
   }
   const open = new Set([...document.querySelectorAll("#app details[data-k][open]")].map((d) => d.dataset.k));
+  rememberChatScroll();
   $("#app").innerHTML = `${renderHumanQueue()}${renderChat()}${renderStats()}${renderSchedule(r)}${renderPeople()}${renderTemplates()}${renderSettings(r)}`;
   paintChatMedia();
+  scrollChatPane();
   document.querySelectorAll("#app details[data-k]").forEach((d) => { if (open.has(d.dataset.k)) d.open = true; });
 }
 
@@ -2097,20 +2156,26 @@ document.addEventListener("click", (e) => {
       const taken = await rpc("xinghong_chat_takeover", { p_line_user_id: v });
       if (taken?.ok === false) throw new Error(taken.error || "接手失敗");
       chatUserId = v;
+      chatForceBottom = true;
+      chatStickBottom = true;
       await loadCloud();
       await refreshChat(false);
       toast("已接手，AI 停止自動回覆。");
       render();
+      scrollChatPane();
     });
     return;
   }
   if (a === "open-chat") {
     chatUserId = v;
+    chatForceBottom = true;
+    chatStickBottom = true;
     location.hash = "#chat";
     guarded(async () => {
       await refreshChat(false);
       render();
       $("#chat")?.scrollIntoView({ block: "start" });
+      scrollChatPane();
     });
     return;
   }
@@ -3216,7 +3281,12 @@ function startApp() {
     loadCloud()
       .then(() => refreshChat(true))
       .then(() => {
+        if (chatUserId) {
+          chatForceBottom = true;
+          chatStickBottom = true;
+        }
         render();
+        scrollChatPane();
         startChatPoll();
       })
       .catch((err) => toast("讀取雲端失敗：" + rpcError(err)));
